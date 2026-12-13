@@ -121,7 +121,9 @@ jobs:
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          zypper --non-interactive --gpg-auto-import-keys install \
+          # Installing git pulls busybox-gawk. rpm-build needs gawk, so the
+          # solver has to replace that package instead of stopping.
+          zypper --non-interactive --gpg-auto-import-keys install --force-resolution \
             tar gzip findutils gcc make pkgconf cargo rust gtk3-devel rpm-build
           version="${{ needs.prepare.outputs.version }}"
           # The tagged spec requires the Fedora package name gtk3.
@@ -137,7 +139,7 @@ jobs:
             fedora/spotlight.spec
           mkdir -p /tmp/upload
           find /tmp/rpm/RPMS -type f -name "spotlight-${version}-*.rpm" ! -name '*debug*' -exec cp {} /tmp/upload/ \;
-          test "$(find /tmp/upload -name '*.rpm' | wc -l)" = 1
+          test "$(find /tmp/upload -name '*.rpm' | wc -l)" -eq 1
           basename "$(find /tmp/upload -name '*.rpm')" | grep -q '\.opensuse\.'
       - uses: actions/upload-artifact@v4
         with:
