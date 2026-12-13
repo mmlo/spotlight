@@ -9,7 +9,11 @@ Source0:        spotlight-%{version}.tar.gz
 BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  gtk3-devel
+%if 0%{?suse_version}
+BuildRequires:  gdk-pixbuf-devel
+%else
 BuildRequires:  gdk-pixbuf2-devel
+%endif
 BuildRequires:  pkgconf
 %if 0%{?suse_version}
 Requires:       libgtk-3-0

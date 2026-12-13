@@ -128,7 +128,12 @@ jobs:
           version="${{ needs.prepare.outputs.version }}"
           # The tagged spec requires the Fedora package name gtk3.
           # openSUSE ships that library as libgtk-3-0.
-          sed -i 's/^Requires:[[:space:]]*gtk3$/Requires:       libgtk-3-0/' fedora/spotlight.spec
+          # The tagged spec uses Fedora package names. openSUSE calls the
+          # library libgtk-3-0 and the image headers gdk-pixbuf-devel.
+          sed -i \
+            -e 's/^Requires:[[:space:]]*gtk3$/Requires:       libgtk-3-0/' \
+            -e 's/^BuildRequires:[[:space:]]*gdk-pixbuf2-devel$/BuildRequires:  gdk-pixbuf-devel/' \
+            fedora/spotlight.spec
           mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           git archive --format=tar.gz --prefix="spotlight-${version}/" \
             -o "/tmp/rpm/SOURCES/spotlight-${version}.tar.gz" HEAD
