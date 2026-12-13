@@ -61,7 +61,7 @@ jobs:
       - name: Build the Debian package
         run: |
           set -euo pipefail
-          apt-get install -y build-essential debhelper pkg-config libgtk-3-dev rustc cargo
+          apt-get install -y build-essential debhelper pkg-config libgtk-3-dev libgdk-pixbuf-2.0-dev rustc cargo
           dpkg-buildpackage -us -uc -b
           mkdir -p /tmp/out
           find .. -maxdepth 1 -type f -name 'spotlight_*.deb' ! -name '*dbgsym*' ! -name '*-dbg_*' -exec cp {} /tmp/out/ \;
@@ -88,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          dnf install -y cargo rust gtk3-devel pkgconf rpm-build
+          dnf install -y cargo rust gtk3-devel gdk-pixbuf2-devel pkgconf rpm-build
           version="${{ needs.prepare.outputs.version }}"
           mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           git archive --format=tar.gz --prefix="spotlight-${version}/" \
@@ -124,7 +124,7 @@ jobs:
           # Installing git pulls busybox-gawk. rpm-build needs gawk, so the
           # solver has to replace that package instead of stopping.
           zypper --non-interactive --gpg-auto-import-keys install --force-resolution \
-            tar gzip findutils gcc make pkgconf cargo rust gtk3-devel rpm-build
+            tar gzip findutils gcc make pkgconf cargo rust gtk3-devel gdk-pixbuf-devel rpm-build
           version="${{ needs.prepare.outputs.version }}"
           # The tagged spec requires the Fedora package name gtk3.
           # openSUSE ships that library as libgtk-3-0.
@@ -157,7 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm --needed git base-devel rust gtk3 pkgconf
+          pacman -Syu --noconfirm --needed git base-devel rust gtk3 gdk-pixbuf2 pkgconf
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}

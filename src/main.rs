@@ -1,10 +1,12 @@
 mod portal;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use gdk::keys::constants as keys;
+use gdk_pixbuf::Pixbuf;
 use gio::prelude::*;
 use gtk::prelude::*;
 use gtk::{
@@ -521,6 +523,70 @@ fn rebuild(list: &ListBox, results: &[Scored]) {
     }
 }
 
+fn decode_png(bytes: &[u8]) -> Option<Pixbuf> {
+    let loader = gdk_pixbuf::PixbufLoader::with_type("png").ok()?;
+    loader.write(bytes).ok()?;
+    loader.close().ok()?;
+    let pixbuf = loader.pixbuf()?;
+    let width = pixbuf.width();
+    let height = pixbuf.height();
+    if width <= 0 || height <= 0 {
+        return Some(pixbuf);
+    }
+    let edge = 26i32;
+    let (scaled_width, scaled_height) = if width >= height {
+        (
+            edge,
+            (i64::from(height) * i64::from(edge) / i64::from(width)).max(1) as i32,
+        )
+    } else {
+        (
+            (i64::from(width) * i64::from(edge) / i64::from(height)).max(1) as i32,
+            edge,
+        )
+    };
+    pixbuf.scale_simple(
+        scaled_width,
+        scaled_height,
+        gdk_pixbuf::InterpType::Bilinear,
+    )
+}
+
+// Logos from https://dashboardicons.com. Grok's mark is black or white, so the
+// row uses the one that stays visible on the current card.
+fn site_asset(name: &str) -> Option<(&'static str, &'static [u8])> {
+    Some(match (name, prefers_dark()) {
+        ("google", _) => ("google", include_bytes!("../data/sites/google.png")),
+        ("google-gemini", _) => (
+            "google-gemini",
+            include_bytes!("../data/sites/google-gemini.png"),
+        ),
+        ("chatgpt", _) => ("chatgpt", include_bytes!("../data/sites/chatgpt.png")),
+        ("claude-ai", _) => ("claude-ai", include_bytes!("../data/sites/claude-ai.png")),
+        ("deepseek", _) => ("deepseek", include_bytes!("../data/sites/deepseek.png")),
+        ("qwen", _) => ("qwen", include_bytes!("../data/sites/qwen.png")),
+        ("grok", true) => ("grok-dark", include_bytes!("../data/sites/grok-dark.png")),
+        ("grok", false) => ("grok", include_bytes!("../data/sites/grok.png")),
+        _ => return None,
+    })
+}
+
+fn site_pixbuf(name: &str) -> Option<Pixbuf> {
+    let (key, bytes) = site_asset(name)?;
+    thread_local! {
+        static CACHE: RefCell<HashMap<&'static str, Pixbuf>> = RefCell::new(HashMap::new());
+    }
+    CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(pixbuf) = cache.get(key) {
+            return Some(pixbuf.clone());
+        }
+        let pixbuf = decode_png(bytes)?;
+        cache.insert(key, pixbuf.clone());
+        Some(pixbuf)
+    })
+}
+
 fn result_row(result: &Scored) -> ListBoxRow {
     let row = ListBoxRow::new();
     let outer = Box::new(Orientation::Horizontal, 12);
@@ -528,12 +594,24 @@ fn result_row(result: &Scored) -> ListBoxRow {
     outer.set_valign(Align::Center);
     outer.set_margin_start(10);
     outer.set_margin_end(12);
-    let image = if result.entry.icon.contains('/') {
-        Image::from_file(&result.entry.icon)
+    let image = if let Some(name) = result.entry.icon.strip_prefix("site:") {
+        let image = Image::new();
+        if let Some(pixbuf) = site_pixbuf(name) {
+            image.set_from_pixbuf(Some(&pixbuf));
+        } else {
+            image.set_from_icon_name(Some("web-browser"), IconSize::Dnd);
+            image.set_pixel_size(26);
+        }
+        image
+    } else if result.entry.icon.contains('/') {
+        let image = Image::from_file(&result.entry.icon);
+        image.set_pixel_size(26);
+        image
     } else {
-        Image::from_icon_name(Some(&result.entry.icon), IconSize::Dnd)
+        let image = Image::from_icon_name(Some(&result.entry.icon), IconSize::Dnd);
+        image.set_pixel_size(26);
+        image
     };
-    image.set_pixel_size(26);
     image.set_valign(Align::Center);
     let text = Box::new(Orientation::Vertical, 1);
     text.set_hexpand(true);

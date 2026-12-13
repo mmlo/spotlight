@@ -55,6 +55,8 @@ struct WebShortcut {
     title: &'static str,
     site: &'static str,
     query_base: &'static str,
+    // PNG from https://dashboardicons.com, without the extension.
+    icon: &'static str,
 }
 
 const SHORTCUTS: &[WebShortcut] = &[
@@ -63,42 +65,49 @@ const SHORTCUTS: &[WebShortcut] = &[
         title: "Google",
         site: "https://www.google.com/",
         query_base: "https://www.google.com/search?q=",
+        icon: "google",
     },
     WebShortcut {
         key: "GROK",
         title: "Grok",
         site: "https://grok.com/",
         query_base: "https://grok.com/?q=",
+        icon: "grok",
     },
     WebShortcut {
         key: "CHATGPT",
         title: "ChatGPT",
         site: "https://chatgpt.com/",
         query_base: "https://chatgpt.com/?q=",
+        icon: "chatgpt",
     },
     WebShortcut {
         key: "CLAUDE",
         title: "Claude",
         site: "https://claude.ai/new",
         query_base: "https://claude.ai/new?q=",
+        icon: "claude-ai",
     },
     WebShortcut {
         key: "DEEPSEEK",
         title: "DeepSeek",
         site: "https://chat.deepseek.com/",
         query_base: "https://chat.deepseek.com/?q=",
+        icon: "deepseek",
     },
     WebShortcut {
         key: "QWEN",
         title: "Qwen",
         site: "https://chat.qwen.ai/",
         query_base: "https://chat.qwen.ai/?q=",
+        icon: "qwen",
     },
     WebShortcut {
         key: "GEMINI",
         title: "Gemini",
         site: "https://gemini.google.com/app",
         query_base: "https://gemini.google.com/app?q=",
+        icon: "google-gemini",
     },
 ];
 
@@ -131,7 +140,11 @@ pub fn search(catalog: &[Entry], files: &[IndexedFile], query: &str) -> Vec<Scor
             entry: Entry {
                 title: web.title,
                 detail: web.detail,
-                icon: "web-browser".to_string(),
+                icon: if web.icon.is_empty() {
+                    "web-browser".to_string()
+                } else {
+                    web.icon
+                },
                 kind: Kind::Web,
                 action: Action::OpenUrl,
                 target: web.url,
@@ -596,6 +609,7 @@ struct WebHit {
     title: String,
     detail: String,
     url: String,
+    icon: String,
 }
 
 fn shortcut_hit(text: &str) -> Option<WebHit> {
@@ -617,6 +631,7 @@ fn shortcut_hit(text: &str) -> Option<WebHit> {
         title: shortcut.title.to_string(),
         detail: query.to_string(),
         url,
+        icon: format!("site:{}", shortcut.icon),
     })
 }
 
@@ -769,6 +784,7 @@ fn evaluate_web(raw: &str) -> Option<WebHit> {
         title: url.clone(),
         detail: String::new(),
         url,
+        icon: String::new(),
     })
 }
 
@@ -835,16 +851,33 @@ mod tests {
 
         let google = search(&[], &[], "google: hello world");
         assert_eq!(google[0].entry.title, "Google");
+        assert_eq!(google[0].entry.icon, "site:google");
         assert_eq!(
             google[0].entry.target,
             "https://www.google.com/search?q=hello%20world"
         );
 
         let grok = search(&[], &[], "grok: oi");
+        assert_eq!(grok[0].entry.icon, "site:grok");
         assert_eq!(grok[0].entry.target, "https://grok.com/?q=oi");
+        assert_eq!(
+            search(&[], &[], "chatgpt: hi")[0].entry.icon,
+            "site:chatgpt"
+        );
+        assert_eq!(
+            search(&[], &[], "Claude: hi")[0].entry.icon,
+            "site:claude-ai"
+        );
+        assert_eq!(
+            search(&[], &[], "deepseek: hi")[0].entry.icon,
+            "site:deepseek"
+        );
+        assert_eq!(search(&[], &[], "qwen: hi")[0].entry.icon, "site:qwen");
 
         let gemini = search(&[], &[], "gemini:");
+        assert_eq!(gemini[0].entry.icon, "site:google-gemini");
         assert_eq!(gemini[0].entry.target, "https://gemini.google.com/app");
+        assert_eq!(site[0].entry.icon, "web-browser");
 
         assert!(search(&[], &[], "notes.txt").is_empty());
         assert!(search(&[], &[], "hello world").is_empty());

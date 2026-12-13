@@ -1,6 +1,6 @@
 [package]
 name = "spotlight"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Search applications, files, calculations, and the web"
 license = "MIT"
@@ -15,6 +15,7 @@ path = "src/main.rs"
 gtk = { version = "0.18", features = ["v3_24"] }
 gio = { version = "0.18", features = ["v2_66"] }
 gdk = "0.18"
+gdk-pixbuf = "0.18"
 glib = "0.18"
 cairo-rs = "0.18"
 pango = "0.18"

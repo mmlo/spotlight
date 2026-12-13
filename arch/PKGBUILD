@@ -1,13 +1,13 @@
 # Maintainer: mmlo <https://github.com/mmlo/spotlight>
 pkgname=spotlight
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc='Search applications, files, calculations, and the web'
 arch=('x86_64')
 url='https://github.com/mmlo/spotlight'
 license=('MIT')
 depends=('gtk3')
-makedepends=('cargo' 'gtk3' 'pkgconf')
+makedepends=('cargo' 'gtk3' 'gdk-pixbuf2' 'pkgconf')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/mmlo/spotlight/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 

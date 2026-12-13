@@ -1,5 +1,5 @@
 Name:           spotlight
-Version:        1.0.0
+Version:        1.1.0
 Release:        1%{?dist}
 Summary:        Search applications, files, calculations, and the web
 License:        MIT
@@ -9,6 +9,7 @@ Source0:        spotlight-%{version}.tar.gz
 BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  gtk3-devel
+BuildRequires:  gdk-pixbuf2-devel
 BuildRequires:  pkgconf
 %if 0%{?suse_version}
 Requires:       libgtk-3-0
@@ -41,5 +42,8 @@ cargo test --release --locked
 %{_datadir}/icons/hicolor/scalable/apps/spotlight.svg
 
 %changelog
+* Sun Dec 13 2026 mmlo <https://github.com/mmlo/spotlight> - 1.1.0-1
+- Show the site logo beside a web shortcut.
+
 * Sun Dec 13 2026 mmlo <https://github.com/mmlo/spotlight> - 1.0.0-1
 - Search applications, files, calculations and sites from a desktop panel.

@@ -5,6 +5,7 @@ Maintainer: mmlo <https://github.com/mmlo/spotlight>
 Build-Depends:
  cargo,
  debhelper-compat (= 13),
+ libgdk-pixbuf-2.0-dev,
  libgtk-3-dev,
  pkg-config,
  rustc,
