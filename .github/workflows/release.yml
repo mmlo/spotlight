@@ -1,0 +1,199 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to package. Empty uses the current commit.
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+# Distro releases are named v1.0.0-fedora, v1.0.0-debian and v1.0.0-arch.
+# Those tags also match "v*", so the jobs skip any ref that already names
+# a distribution.
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      sha: ${{ steps.meta.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.sha }}
+      - id: meta
+        run: |
+          set -euo pipefail
+          cargo_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          deb_ver=$(sed -n 's/^[^ ]* (\([^)]*\)).*/\1/p' debian/changelog | head -1)
+          rpm_ver=$(awk '/^Version:/ { print $2; exit }' fedora/spotlight.spec)
+          pkg_ver=$(sed -n 's/^pkgver=//p' arch/PKGBUILD | head -1)
+          test -n "$cargo_ver"
+          test "$cargo_ver" = "$deb_ver"
+          test "$cargo_ver" = "$rpm_ver"
+          test "$cargo_ver" = "$pkg_ver"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            test "${GITHUB_REF_NAME}" = "v${cargo_ver}"
+          fi
+          echo "version=${cargo_ver}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  debian:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 45
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build the Debian package
+        run: |
+          set -euo pipefail
+          apt-get install -y build-essential debhelper pkg-config libgtk-3-dev rustc cargo
+          dpkg-buildpackage -us -uc -b
+          mkdir -p /tmp/out
+          find .. -maxdepth 1 -type f -name 'spotlight_*.deb' ! -name '*dbgsym*' ! -name '*-dbg_*' -exec cp {} /tmp/out/ \;
+          test "$(find /tmp/out -name '*.deb' | wc -l)" = 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian
+          path: /tmp/out/*.deb
+          if-no-files-found: error
+
+  fedora:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    timeout-minutes: 45
+    steps:
+      - name: Install git
+        run: |
+          dnf install -y git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build the Fedora package
+        run: |
+          set -euo pipefail
+          dnf install -y cargo rust gtk3-devel pkgconf rpm-build
+          version="${{ needs.prepare.outputs.version }}"
+          mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+          git archive --format=tar.gz --prefix="spotlight-${version}/" \
+            -o "/tmp/rpm/SOURCES/spotlight-${version}.tar.gz" HEAD
+          rpmbuild -bb --define "_topdir /tmp/rpm" fedora/spotlight.spec
+          mkdir -p /tmp/upload
+          find /tmp/rpm/RPMS -type f -name "spotlight-${version}-*.rpm" ! -name '*debug*' -exec cp {} /tmp/upload/ \;
+          test "$(find /tmp/upload -name '*.rpm' | wc -l)" = 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fedora
+          path: /tmp/upload/*.rpm
+          if-no-files-found: error
+
+  arch:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 45
+    steps:
+      - name: Install the build tools
+        run: |
+          set -euo pipefail
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed git base-devel rust gtk3 pkgconf
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build the Arch package
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'OPTIONS+=(!debug)' > /etc/makepkg.conf.d/no-debug.conf
+          version="${{ needs.prepare.outputs.version }}"
+          work=/tmp/pkg
+          mkdir -p "$work" /tmp/out /tmp/upload
+          git archive --format=tar.gz --prefix="spotlight-${version}/" \
+            -o "$work/spotlight-${version}.tar.gz" HEAD
+          cp arch/PKGBUILD "$work/PKGBUILD"
+          sed -i 's|^source=.*|source=("spotlight-'"${version}"'.tar.gz")|' "$work/PKGBUILD"
+          useradd --create-home builder
+          chown -R builder "$work" /tmp/out
+          (cd "$work" && runuser -u builder -- env PKGDEST=/tmp/out makepkg --noconfirm)
+          find /tmp/out -name 'spotlight-*.pkg.tar.zst' ! -name '*-debug-*' -exec cp {} /tmp/upload/ \;
+          test "$(find /tmp/upload -name '*.pkg.tar.zst' | wc -l)" = 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: /tmp/upload/*.pkg.tar.zst
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, debian, fedora, arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish the Fedora, Debian and Arch releases
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rpm=$(find dist/fedora -name '*.rpm' ! -name '*debug*' | head -1)
+          deb=$(find dist/debian -name '*.deb' ! -name '*dbgsym*' | head -1)
+          pkg=$(find dist/arch -name '*.pkg.tar.zst' ! -name '*-debug-*' | head -1)
+          test -n "$rpm"
+          test -n "$deb"
+          test -n "$pkg"
+          python3 - "$VERSION" "$(basename "$rpm")" "$(basename "$deb")" "$(basename "$pkg")" << 'PY'
+          import pathlib, sys
+          version, rpm, deb, pkg = sys.argv[1:]
+          common = (
+              f"Pacote {version} do Spotlight. O código-fonte é a tag `v{version}`.\n\n"
+              "O GitHub Actions compilou este pacote. O build rodou os testes do Cargo.\n\n"
+              "Depende do GTK 3.\n"
+          )
+          pathlib.Path("fedora.md").write_text(
+              common
+              + "\nInstalação:\n\n```sh\n"
+              + f"sudo dnf install ./{rpm}\n```\n"
+          )
+          pathlib.Path("debian.md").write_text(
+              common
+              + "\nInstalação:\n\n```sh\n"
+              + f"sudo apt install ./{deb}\n```\n"
+          )
+          pathlib.Path("arch.md").write_text(
+              common
+              + "\nInstalação:\n\n```sh\n"
+              + f"sudo pacman -U {pkg}\n```\n"
+          )
+          PY
+          publish() {
+            tag=$1
+            title=$2
+            notes=$3
+            file=$4
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" "$file" --clobber
+              gh release edit "$tag" --title "$title" --notes-file "$notes"
+            else
+              gh release create "$tag" "$file" --target "$SHA" --title "$title" --notes-file "$notes"
+            fi
+          }
+          publish "v${VERSION}-fedora" "${VERSION} para o Fedora" fedora.md "$rpm"
+          publish "v${VERSION}-debian" "${VERSION} para o Debian" debian.md "$deb"
+          publish "v${VERSION}-arch" "${VERSION} para o Arch Linux" arch.md "$pkg"

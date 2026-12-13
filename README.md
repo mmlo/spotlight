@@ -22,29 +22,59 @@ Type to filter applications and files. An empty field lists the first applicatio
 
 Enter opens the selected row. Esc closes the panel. The arrow keys move the selection.
 
-## Install
+## Download
+
+The latest release is <https://github.com/mmlo/spotlight/releases/latest>. GitHub Actions builds these packages when a version tag is pushed. Each command downloads the newest package for that system and installs it. All three depend on GTK 3.
 
 Fedora:
 
 ```sh
-sudo dnf install ./spotlight-1.0.0-1.fc45.x86_64.rpm
+curl -fsSL -o spotlight.rpm "$(curl -fsSL https://api.github.com/repos/mmlo/spotlight/releases | python3 -c '
+import json, sys
+for rel in json.load(sys.stdin):
+    if rel["tag_name"].endswith("-fedora"):
+        for asset in rel["assets"]:
+            name = asset["name"]
+            if name.endswith(".rpm") and not name.endswith(".src.rpm"):
+                print(asset["browser_download_url"])
+                raise SystemExit
+')"
+sudo dnf install ./spotlight.rpm
 ```
-
-The package name includes the Fedora release. It depends on GTK 3.
 
 Debian:
 
 ```sh
-sudo apt install ./spotlight_1.0.0_amd64.deb
+curl -fsSL -o spotlight.deb "$(curl -fsSL https://api.github.com/repos/mmlo/spotlight/releases | python3 -c '
+import json, sys
+for rel in json.load(sys.stdin):
+    if rel["tag_name"].endswith("-debian"):
+        for asset in rel["assets"]:
+            name = asset["name"]
+            if name.endswith(".deb") and "dbgsym" not in name:
+                print(asset["browser_download_url"])
+                raise SystemExit
+')"
+sudo apt install ./spotlight.deb
 ```
 
 Arch Linux:
 
 ```sh
-sudo pacman -U spotlight-1.0.0-1-x86_64.pkg.tar.zst
+curl -fsSL -o spotlight.pkg.tar.zst "$(curl -fsSL https://api.github.com/repos/mmlo/spotlight/releases | python3 -c '
+import json, sys
+for rel in json.load(sys.stdin):
+    if rel["tag_name"].endswith("-arch"):
+        for asset in rel["assets"]:
+            name = asset["name"]
+            if name.endswith(".pkg.tar.zst") and "-debug-" not in name:
+                print(asset["browser_download_url"])
+                raise SystemExit
+')"
+sudo pacman -U spotlight.pkg.tar.zst
 ```
 
-The Arch package is built from the `v1.0.0` tag by `arch/PKGBUILD`. All three depend on GTK 3.
+`arch/PKGBUILD` builds the Arch package from the release tag.
 
 ## Build
 
