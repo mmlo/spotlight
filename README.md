@@ -22,6 +22,30 @@ Type to filter applications and files. An empty field lists the first applicatio
 
 Enter opens the selected row. Esc closes the panel. The arrow keys move the selection.
 
+## Install
+
+Fedora:
+
+```sh
+sudo dnf install ./spotlight-1.0.0-1.fc45.x86_64.rpm
+```
+
+The package name includes the Fedora release. It depends on GTK 3.
+
+Debian:
+
+```sh
+sudo apt install ./spotlight_1.0.0_amd64.deb
+```
+
+Arch Linux:
+
+```sh
+sudo pacman -U spotlight-1.0.0-1-x86_64.pkg.tar.zst
+```
+
+The Arch package is built from the `v1.0.0` tag by `arch/PKGBUILD`. All three depend on GTK 3.
+
 ## Build
 
 GTK 3 and its development files are required, along with a Rust toolchain.

@@ -1,0 +1,41 @@
+Name:           spotlight
+Version:        1.0.0
+Release:        1%{?dist}
+Summary:        Search applications, files, calculations, and the web
+License:        MIT
+URL:            https://github.com/mmlo/spotlight
+Source0:        spotlight-%{version}.tar.gz
+
+BuildRequires:  cargo
+BuildRequires:  rust
+BuildRequires:  gtk3-devel
+BuildRequires:  pkgconf
+Requires:       gtk3
+
+%description
+Spotlight opens a panel that finds applications and files, evaluates a
+calculation, converts a unit, and opens a typed site in the default browser.
+
+%prep
+%autosetup -n spotlight-%{version}
+
+%build
+cargo build --release --locked
+
+%install
+install -Dm755 target/release/spotlight %{buildroot}%{_bindir}/spotlight
+install -Dm644 data/spotlight.desktop %{buildroot}%{_datadir}/applications/spotlight.desktop
+install -Dm644 data/spotlight.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/spotlight.svg
+
+%check
+cargo test --release --locked
+
+%files
+%license LICENSE
+%{_bindir}/spotlight
+%{_datadir}/applications/spotlight.desktop
+%{_datadir}/icons/hicolor/scalable/apps/spotlight.svg
+
+%changelog
+* Sun Dec 13 2026 mmlo <https://github.com/mmlo/spotlight> - 1.0.0-1
+- Search applications, files, calculations and sites from a desktop panel.

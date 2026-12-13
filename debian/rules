@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+# A newer toolchain installed for the package build takes precedence over
+# the distribution compiler when the lockfile needs it.
+export PATH := /opt/rust/bin:$(PATH)
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --release --locked
+
+override_dh_auto_test:
+	cargo test --release --locked
+
+override_dh_auto_install:
+	install -Dm755 target/release/spotlight debian/spotlight/usr/bin/spotlight
+	install -Dm644 data/spotlight.desktop debian/spotlight/usr/share/applications/spotlight.desktop
+	install -Dm644 data/spotlight.svg debian/spotlight/usr/share/icons/hicolor/scalable/apps/spotlight.svg
+
+override_dh_auto_clean:
+	rm -rf target

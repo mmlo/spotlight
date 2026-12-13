@@ -1,0 +1,23 @@
+Source: spotlight
+Section: utils
+Priority: optional
+Maintainer: mmlo <https://github.com/mmlo/spotlight>
+Build-Depends:
+ cargo,
+ debhelper-compat (= 13),
+ libgtk-3-dev,
+ pkg-config,
+ rustc,
+Standards-Version: 4.7.0
+Homepage: https://github.com/mmlo/spotlight
+Rules-Requires-Root: no
+
+Package: spotlight
+Architecture: amd64
+Depends:
+ libgtk-3-0t64 | libgtk-3-0,
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: Search applications, files, calculations, and the web
+ Spotlight opens a panel that finds applications and files, evaluates a
+ calculation, converts a unit, and opens a typed site in the default browser.

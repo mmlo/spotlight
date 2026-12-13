@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: spotlight
+Source: https://github.com/mmlo/spotlight
+
+Files: *
+Copyright: 2026 mmlo <https://github.com/mmlo/spotlight>
+License: MIT
+ MIT
+ On Debian systems, the complete text of the MIT License can be found
+ in "/usr/share/common-licenses/MIT".
