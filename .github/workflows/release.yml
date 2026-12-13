@@ -87,6 +87,7 @@ jobs:
       - name: Build the Fedora package
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           dnf install -y cargo rust gtk3-devel pkgconf rpm-build
           version="${{ needs.prepare.outputs.version }}"
           mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
@@ -119,6 +120,7 @@ jobs:
       - name: Build the Arch package
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           printf '%s\n' 'OPTIONS+=(!debug)' > /etc/makepkg.conf.d/no-debug.conf
           version="${{ needs.prepare.outputs.version }}"
           work=/tmp/pkg
