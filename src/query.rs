@@ -833,11 +833,11 @@ mod tests {
         let local = search(&[], &[], "localhost:3000");
         assert_eq!(local[0].entry.target, "http://localhost:3000");
 
-        let google = search(&[], &[], "google: cutefish os");
+        let google = search(&[], &[], "google: hello world");
         assert_eq!(google[0].entry.title, "Google");
         assert_eq!(
             google[0].entry.target,
-            "https://www.google.com/search?q=cutefish%20os"
+            "https://www.google.com/search?q=hello%20world"
         );
 
         let grok = search(&[], &[], "grok: oi");
