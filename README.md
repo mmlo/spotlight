@@ -4,6 +4,10 @@ Spotlight opens a search panel from any desktop that can run GTK 3. It finds app
 
 The panel has no dependency on a particular desktop environment. A custom shortcut, or `spotlight` from a launcher, shows and hides it. A second launch toggles the same process.
 
+The panel is a centred card. A dark desktop gets a charcoal card; a light desktop gets an off-white one. Spotlight reads that choice when it starts.
+
+![Spotlight open](docs/spotlight.png)
+
 ## Search
 
 Type to filter applications and files. An empty field lists the first applications.

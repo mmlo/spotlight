@@ -9,59 +9,165 @@ use gio::prelude::*;
 use gtk::prelude::*;
 use gtk::{
     Align, Application, ApplicationWindow, Box, Entry, IconSize, Image, Label, ListBox, ListBoxRow,
-    Orientation, SelectionMode,
+    Orientation, Overlay, SelectionMode, Separator,
 };
 use pango::EllipsizeMode;
 use spotlight::{search, walk_home, Action, IndexedFile, Kind, Scored};
 
-const WIDTH: i32 = 680;
+const CARD_WIDTH: i32 = 680;
+const PAD: i32 = 22;
+const RADIUS: f64 = 20.0;
 
-const STYLE: &str = r#"
-#spotlight {
-    background-color: rgba(22, 22, 24, 0.96);
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.10);
+struct Palette {
+    fill: (f64, f64, f64),
+    border: (f64, f64, f64, f64),
+    title: &'static str,
+    detail: &'static str,
+    caret: &'static str,
+    selected: &'static str,
+    hover: &'static str,
+    line: &'static str,
 }
-#query {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    color: #f5f5f7;
-    font-size: 22px;
-    margin: 10px 12px 6px 12px;
-    caret-color: #f5f5f7;
+
+fn palette() -> Palette {
+    if prefers_dark() {
+        Palette {
+            fill: (32.0 / 255.0, 32.0 / 255.0, 34.0 / 255.0),
+            border: (1.0, 1.0, 1.0, 32.0 / 255.0),
+            title: "#f2f2f4",
+            detail: "rgba(242, 242, 244, 0.55)",
+            caret: "#f2f2f4",
+            selected: "rgba(255, 255, 255, 0.141)",
+            hover: "rgba(255, 255, 255, 0.063)",
+            line: "rgba(255, 255, 255, 0.125)",
+        }
+    } else {
+        Palette {
+            fill: (246.0 / 255.0, 246.0 / 255.0, 248.0 / 255.0),
+            border: (0.0, 0.0, 0.0, 28.0 / 255.0),
+            title: "#1c1c1e",
+            detail: "rgba(60, 60, 67, 0.62)",
+            caret: "#1c1c1e",
+            selected: "rgba(0, 0, 0, 0.110)",
+            hover: "rgba(0, 0, 0, 0.055)",
+            line: "rgba(0, 0, 0, 0.110)",
+        }
+    }
 }
-#query:focus {
-    border: none;
-    box-shadow: none;
+
+fn prefers_dark() -> bool {
+    if let Some(settings) = gtk::Settings::default() {
+        if settings.is_gtk_application_prefer_dark_theme() {
+            return true;
+        }
+        if settings
+            .gtk_theme_name()
+            .map(|name| name.to_lowercase().contains("dark"))
+            .unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).contains("prefer-dark"))
+        .unwrap_or(false)
 }
-#results {
-    background: transparent;
-    margin: 0 8px 8px 8px;
+
+fn stylesheet(palette: &Palette) -> String {
+    format!(
+        r#"
+        #spotlight, #root, #field, #results, #results row, #query, #hint, #empty {{
+            background-color: transparent;
+            background-image: none;
+            box-shadow: none;
+            border: none;
+            outline: none;
+        }}
+        #search-icon {{
+            color: {detail};
+        }}
+        #query {{
+            color: {title};
+            font-size: 22px;
+            min-height: 0;
+            padding: 0;
+            margin: 0;
+            caret-color: {caret};
+        }}
+        #query text {{
+            color: {title};
+        }}
+        #query selection {{
+            background-color: rgba(10, 132, 255, 0.35);
+            color: {title};
+        }}
+        #hint {{
+            color: {detail};
+            font-size: 22px;
+            padding: 0;
+            margin: 0;
+        }}
+        #query:focus {{
+            border: none;
+            box-shadow: none;
+        }}
+        separator {{
+            background-color: {line};
+            background-image: none;
+            min-height: 1px;
+            margin: 2px 16px 8px 16px;
+            border: none;
+        }}
+        #empty {{
+            color: {detail};
+            font-size: 13px;
+            margin: 4px 20px 16px 20px;
+        }}
+        #results {{
+            margin: 0 6px 10px 6px;
+        }}
+        #results row {{
+            border-radius: 10px;
+            min-height: 50px;
+            margin: 0;
+            padding: 0;
+        }}
+        #results row:hover:not(:selected) {{
+            background-color: {hover};
+            background-image: none;
+        }}
+        #results row:selected,
+        #results row:selected:focus {{
+            background-color: {selected};
+            background-image: none;
+        }}
+        #results label.title {{
+            color: {title};
+            font-size: 14px;
+            font-weight: 600;
+        }}
+        #results label.detail {{
+            color: {detail};
+            font-size: 12px;
+        }}
+        "#,
+        title = palette.title,
+        caret = palette.caret,
+        detail = palette.detail,
+        line = palette.line,
+        hover = palette.hover,
+        selected = palette.selected,
+    )
 }
-#results row {
-    border-radius: 10px;
-}
-#results row:selected {
-    background-color: rgba(255, 255, 255, 0.14);
-}
-#results label.title {
-    color: #f5f5f7;
-    font-size: 15px;
-}
-#results label.detail {
-    color: rgba(245, 245, 247, 0.58);
-    font-size: 12px;
-}
-#results label.kind {
-    color: rgba(245, 245, 247, 0.46);
-    font-size: 12px;
-}
-"#;
 
 struct Panel {
     window: ApplicationWindow,
     entry: Entry,
+    hint: Label,
+    empty: Label,
     list: ListBox,
     apps: Vec<spotlight::Entry>,
     files: Vec<IndexedFile>,
@@ -122,12 +228,13 @@ fn toggle(app: &Application, slot: &Rc<std::cell::RefCell<Option<Rc<std::cell::R
 }
 
 fn build(app: &Application) -> Panel {
+    let colors = palette();
     let window = ApplicationWindow::builder()
         .application(app)
         .title("Spotlight")
         .decorated(false)
         .resizable(false)
-        .default_width(WIDTH)
+        .default_width(window_width())
         .build();
     window.set_widget_name("spotlight");
     window.set_skip_taskbar_hint(true);
@@ -136,35 +243,72 @@ fn build(app: &Application) -> Panel {
     window.set_type_hint(gdk::WindowTypeHint::Utility);
     enable_transparency(&window);
     window.connect_screen_changed(|window, _| enable_transparency(window));
-    window.connect_draw(|_, context| {
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.0);
-        context.set_operator(cairo::Operator::Source);
-        let _ = context.paint();
-        context.set_operator(cairo::Operator::Over);
+    window.connect_size_allocate(|window, _| center(window));
+    let fill = colors.fill;
+    let border = colors.border;
+    window.connect_draw(move |widget, context| {
+        paint_card(widget, context, fill, border);
         glib::Propagation::Proceed
     });
 
     let provider = gtk::CssProvider::new();
-    let _ = provider.load_from_data(STYLE.as_bytes());
+    let style = stylesheet(&colors);
+    let _ = provider.load_from_data(style.as_bytes());
     if let Some(screen) = gtk::prelude::WidgetExt::screen(&window) {
         gtk::StyleContext::add_provider_for_screen(
             &screen,
             &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            gtk::STYLE_PROVIDER_PRIORITY_USER,
         );
     }
 
     let root = Box::new(Orientation::Vertical, 0);
+    root.set_widget_name("root");
+    root.set_margin_top(PAD);
+    root.set_margin_bottom(PAD);
+    root.set_margin_start(PAD);
+    root.set_margin_end(PAD);
+    let field = Box::new(Orientation::Horizontal, 10);
+    field.set_widget_name("field");
+    field.set_margin_top(16);
+    field.set_margin_bottom(8);
+    field.set_margin_start(16);
+    field.set_margin_end(16);
+    let search_icon = Image::from_icon_name(Some("edit-find-symbolic"), IconSize::Button);
+    search_icon.set_widget_name("search-icon");
+    search_icon.set_pixel_size(18);
+    search_icon.set_valign(Align::Center);
+    let query = Overlay::new();
+    query.set_hexpand(true);
+    query.set_valign(Align::Center);
     let entry = Entry::new();
     entry.set_widget_name("query");
-    entry.set_placeholder_text(Some("Search applications, files, and the web"));
-    entry.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some("edit-find"));
     entry.set_has_frame(false);
+    entry.set_valign(Align::Center);
+    let hint = Label::new(Some("Search applications, settings and files"));
+    hint.set_widget_name("hint");
+    hint.set_halign(Align::Start);
+    hint.set_valign(Align::Center);
+    hint.set_ellipsize(EllipsizeMode::End);
+    hint.set_sensitive(false);
+    query.add(&entry);
+    query.add_overlay(&hint);
+    query.set_overlay_pass_through(&hint, true);
+    field.add(&search_icon);
+    field.add(&query);
+    let separator = Separator::new(Orientation::Horizontal);
+    let empty = Label::new(Some("No results"));
+    empty.set_widget_name("empty");
+    empty.set_halign(Align::Start);
+    empty.set_xalign(0.0);
+    empty.hide();
     let list = ListBox::new();
     list.set_widget_name("results");
     list.set_selection_mode(SelectionMode::Single);
     list.set_activate_on_single_click(true);
-    root.add(&entry);
+    root.add(&field);
+    root.add(&separator);
+    root.add(&empty);
     root.add(&list);
     window.add(&root);
 
@@ -172,12 +316,98 @@ fn build(app: &Application) -> Panel {
     Panel {
         window,
         entry,
+        hint,
+        empty,
         list,
         apps,
         files: Vec::new(),
         results: Vec::new(),
         seen_focus: Cell::new(false),
     }
+}
+
+fn window_width() -> i32 {
+    CARD_WIDTH + PAD * 2
+}
+
+fn rounded_rect(context: &cairo::Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
+    let radius = radius.min(width / 2.0).min(height / 2.0).max(0.0);
+    context.new_sub_path();
+    context.arc(
+        x + width - radius,
+        y + radius,
+        radius,
+        -std::f64::consts::FRAC_PI_2,
+        0.0,
+    );
+    context.arc(
+        x + width - radius,
+        y + height - radius,
+        radius,
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+    );
+    context.arc(
+        x + radius,
+        y + height - radius,
+        radius,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+    );
+    context.arc(
+        x + radius,
+        y + radius,
+        radius,
+        std::f64::consts::PI,
+        3.0 * std::f64::consts::FRAC_PI_2,
+    );
+    context.close_path();
+}
+
+fn paint_card(
+    widget: &ApplicationWindow,
+    context: &cairo::Context,
+    fill: (f64, f64, f64),
+    border: (f64, f64, f64, f64),
+) {
+    let width = f64::from(widget.allocated_width());
+    let height = f64::from(widget.allocated_height());
+    context.set_operator(cairo::Operator::Source);
+    context.set_source_rgba(0.0, 0.0, 0.0, 0.0);
+    let _ = context.paint();
+    context.set_operator(cairo::Operator::Over);
+
+    let pad = f64::from(PAD);
+    let card_width = (width - pad * 2.0).max(1.0);
+    let card_height = (height - pad * 2.0).max(1.0);
+    for step in (1..=6).rev() {
+        let spread = f64::from(step) * 3.0;
+        let alpha = 0.045 * (7.0 - f64::from(step)) / 6.0;
+        rounded_rect(
+            context,
+            pad - spread,
+            pad - spread * 0.35,
+            card_width + spread * 2.0,
+            card_height + spread * 2.0,
+            RADIUS + spread * 0.6,
+        );
+        context.set_source_rgba(0.0, 0.0, 0.0, alpha);
+        let _ = context.fill();
+    }
+
+    rounded_rect(
+        context,
+        pad + 0.5,
+        pad + 0.5,
+        card_width - 1.0,
+        card_height - 1.0,
+        RADIUS,
+    );
+    context.set_source_rgb(fill.0, fill.1, fill.2);
+    let _ = context.fill_preserve();
+    context.set_source_rgba(border.0, border.1, border.2, border.3);
+    context.set_line_width(1.0);
+    let _ = context.stroke();
 }
 
 fn connect(panel: &Rc<std::cell::RefCell<Panel>>) {
@@ -261,11 +491,17 @@ fn refresh(panel: &std::cell::RefCell<Panel>) {
         search(&panel.apps, &panel.files, panel.entry.text().as_str())
     };
     let count = results.len();
+    let typed = !panel.borrow().entry.text().is_empty();
     {
         let mut panel = panel.borrow_mut();
         panel.results = results;
         rebuild(&panel.list, &panel.results);
-        panel.window.resize(WIDTH, panel_height(count));
+        panel
+            .window
+            .resize(window_width(), panel_height(count, typed));
+        panel.hint.set_visible(!typed);
+        panel.empty.set_visible(typed && count == 0);
+        panel.list.set_visible(count > 0);
     }
     center(&panel.borrow().window);
 }
@@ -288,37 +524,37 @@ fn rebuild(list: &ListBox, results: &[Scored]) {
 fn result_row(result: &Scored) -> ListBoxRow {
     let row = ListBoxRow::new();
     let outer = Box::new(Orientation::Horizontal, 12);
-    outer.set_margin_top(6);
-    outer.set_margin_bottom(6);
+    outer.set_vexpand(true);
+    outer.set_valign(Align::Center);
     outer.set_margin_start(10);
-    outer.set_margin_end(10);
+    outer.set_margin_end(12);
     let image = if result.entry.icon.contains('/') {
         Image::from_file(&result.entry.icon)
     } else {
         Image::from_icon_name(Some(&result.entry.icon), IconSize::Dnd)
     };
-    image.set_pixel_size(28);
+    image.set_pixel_size(26);
+    image.set_valign(Align::Center);
     let text = Box::new(Orientation::Vertical, 1);
     text.set_hexpand(true);
+    text.set_valign(Align::Center);
     let title = Label::new(Some(&result.entry.title));
     title.set_halign(Align::Start);
     title.set_ellipsize(EllipsizeMode::End);
     title.style_context().add_class("title");
     text.add(&title);
-    if !result.entry.detail.is_empty() {
-        let detail = Label::new(Some(&result.entry.detail));
-        detail.set_halign(Align::Start);
-        detail.set_ellipsize(EllipsizeMode::Middle);
-        detail.style_context().add_class("detail");
-        text.add(&detail);
-    }
-    let kind = Label::new(Some(kind_name(result.entry.kind, result.entry.directory)));
-    kind.set_halign(Align::End);
-    kind.set_valign(Align::Center);
-    kind.style_context().add_class("kind");
+    let detail_text = if result.entry.detail.is_empty() {
+        kind_name(result.entry.kind, result.entry.directory).to_string()
+    } else {
+        result.entry.detail.clone()
+    };
+    let detail = Label::new(Some(&detail_text));
+    detail.set_halign(Align::Start);
+    detail.set_ellipsize(EllipsizeMode::Middle);
+    detail.style_context().add_class("detail");
+    text.add(&detail);
     outer.add(&image);
     outer.add(&text);
-    outer.add(&kind);
     row.add(&outer);
     row
 }
@@ -335,14 +571,23 @@ fn kind_name(kind: Kind, directory: bool) -> &'static str {
     }
 }
 
-fn panel_height(rows: usize) -> i32 {
-    let list = if rows == 0 { 0 } else { rows as i32 * 52 + 8 };
-    76 + list
+fn panel_height(rows: usize, typed: bool) -> i32 {
+    let body = if rows == 0 && typed {
+        118
+    } else {
+        86 + rows as i32 * 50
+    };
+    body + PAD * 2
 }
 
 fn show_panel(panel: &Panel) {
     panel.seen_focus.set(false);
     panel.window.show_all();
+    let typed = !panel.entry.text().is_empty();
+    let has_rows = !panel.results.is_empty();
+    panel.hint.set_visible(!typed);
+    panel.empty.set_visible(typed && !has_rows);
+    panel.list.set_visible(has_rows);
     panel.window.present();
     panel.entry.grab_focus();
     panel.entry.select_region(0, -1);
@@ -423,7 +668,11 @@ fn center(window: &ApplicationWindow) {
         return;
     };
     let geometry = monitor.geometry();
-    let (width, height) = window.size();
+    let width = window.allocated_width();
+    let height = window.allocated_height();
+    if width <= 1 || height <= 1 {
+        return;
+    }
     let x = geometry.x() + (geometry.width() - width) / 2;
     let y = geometry.y() + (geometry.height() - height) / 2;
     window.move_(x, y);
