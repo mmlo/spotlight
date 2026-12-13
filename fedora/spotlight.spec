@@ -10,7 +10,11 @@ BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  gtk3-devel
 BuildRequires:  pkgconf
+%if 0%{?suse_version}
+Requires:       libgtk-3-0
+%else
 Requires:       gtk3
+%endif
 
 %description
 Spotlight opens a panel that finds applications and files, evaluates a

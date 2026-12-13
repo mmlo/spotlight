@@ -24,57 +24,13 @@ Enter opens the selected row. Esc closes the panel. The arrow keys move the sele
 
 ## Download
 
-The latest release is <https://github.com/mmlo/spotlight/releases/latest>. GitHub Actions builds these packages when a version tag is pushed. Each command downloads the newest package for that system and installs it. All three depend on GTK 3.
-
-Fedora:
+The latest release is <https://github.com/mmlo/spotlight/releases/latest>. GitHub Actions builds the Fedora, Debian, Arch Linux, and openSUSE packages into that one release. The packages depend on GTK 3. The openSUSE package is built on Tumbleweed.
 
 ```sh
-curl -fsSL -o spotlight.rpm "$(curl -fsSL https://api.github.com/repos/mmlo/spotlight/releases | python3 -c '
-import json, sys
-for rel in json.load(sys.stdin):
-    if rel["tag_name"].endswith("-fedora"):
-        for asset in rel["assets"]:
-            name = asset["name"]
-            if name.endswith(".rpm") and not name.endswith(".src.rpm"):
-                print(asset["browser_download_url"])
-                raise SystemExit
-')"
-sudo dnf install ./spotlight.rpm
+curl -fsSL https://raw.githubusercontent.com/mmlo/spotlight/main/install.sh | sudo bash
 ```
 
-Debian:
-
-```sh
-curl -fsSL -o spotlight.deb "$(curl -fsSL https://api.github.com/repos/mmlo/spotlight/releases | python3 -c '
-import json, sys
-for rel in json.load(sys.stdin):
-    if rel["tag_name"].endswith("-debian"):
-        for asset in rel["assets"]:
-            name = asset["name"]
-            if name.endswith(".deb") and "dbgsym" not in name:
-                print(asset["browser_download_url"])
-                raise SystemExit
-')"
-sudo apt install ./spotlight.deb
-```
-
-Arch Linux:
-
-```sh
-curl -fsSL -o spotlight.pkg.tar.zst "$(curl -fsSL https://api.github.com/repos/mmlo/spotlight/releases | python3 -c '
-import json, sys
-for rel in json.load(sys.stdin):
-    if rel["tag_name"].endswith("-arch"):
-        for asset in rel["assets"]:
-            name = asset["name"]
-            if name.endswith(".pkg.tar.zst") and "-debug-" not in name:
-                print(asset["browser_download_url"])
-                raise SystemExit
-')"
-sudo pacman -U spotlight.pkg.tar.zst
-```
-
-`arch/PKGBUILD` builds the Arch package from the release tag.
+The script reads `/etc/os-release`, downloads the matching package from the newest version release, and installs it. Packages are built for x86_64. `debian/`, `fedora/spotlight.spec`, and `arch/PKGBUILD` are the package definitions Actions uses.
 
 ## Build
 

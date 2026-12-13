@@ -14,9 +14,9 @@ on:
 permissions:
   contents: write
 
-# Distro releases are named v1.0.0-fedora, v1.0.0-debian and v1.0.0-arch.
-# Those tags also match "v*", so the jobs skip any ref that already names
-# a distribution.
+# One release, vX.Y.Z, receives the Fedora, Debian, Arch, and openSUSE
+# packages. A ref whose name contains a hyphen is skipped so an older
+# distro tag cannot start another release.
 jobs:
   prepare:
     if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
@@ -97,9 +97,51 @@ jobs:
           mkdir -p /tmp/upload
           find /tmp/rpm/RPMS -type f -name "spotlight-${version}-*.rpm" ! -name '*debug*' -exec cp {} /tmp/upload/ \;
           test "$(find /tmp/upload -name '*.rpm' | wc -l)" = 1
+          basename "$(find /tmp/upload -name '*.rpm')" | grep -q '\.fc'
       - uses: actions/upload-artifact@v4
         with:
           name: fedora
+          path: /tmp/upload/*.rpm
+          if-no-files-found: error
+
+  opensuse:
+    needs: prepare
+    runs-on: ubuntu-latest
+    container: opensuse/tumbleweed
+    timeout-minutes: 45
+    steps:
+      - name: Install git
+        run: |
+          zypper --non-interactive --gpg-auto-import-keys refresh
+          zypper --non-interactive --gpg-auto-import-keys install git
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Build the openSUSE package
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          zypper --non-interactive --gpg-auto-import-keys install \
+            tar gzip findutils gcc make pkgconf cargo rust gtk3-devel rpm-build
+          version="${{ needs.prepare.outputs.version }}"
+          # The tagged spec requires the Fedora package name gtk3.
+          # openSUSE ships that library as libgtk-3-0.
+          sed -i 's/^Requires:[[:space:]]*gtk3$/Requires:       libgtk-3-0/' fedora/spotlight.spec
+          mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+          git archive --format=tar.gz --prefix="spotlight-${version}/" \
+            -o "/tmp/rpm/SOURCES/spotlight-${version}.tar.gz" HEAD
+          rpmbuild -bb \
+            --define "_topdir /tmp/rpm" \
+            --define "dist .opensuse" \
+            --define "debug_package %{nil}" \
+            fedora/spotlight.spec
+          mkdir -p /tmp/upload
+          find /tmp/rpm/RPMS -type f -name "spotlight-${version}-*.rpm" ! -name '*debug*' -exec cp {} /tmp/upload/ \;
+          test "$(find /tmp/upload -name '*.rpm' | wc -l)" = 1
+          basename "$(find /tmp/upload -name '*.rpm')" | grep -q '\.opensuse\.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opensuse
           path: /tmp/upload/*.rpm
           if-no-files-found: error
 
@@ -141,7 +183,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [prepare, debian, fedora, arch]
+    needs: [prepare, debian, fedora, arch, opensuse]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -150,7 +192,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-      - name: Publish the Fedora, Debian and Arch releases
+      - name: Publish one release with every package
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           SHA: ${{ needs.prepare.outputs.sha }}
@@ -158,48 +200,50 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          rpm=$(find dist/fedora -name '*.rpm' ! -name '*debug*' | head -1)
-          deb=$(find dist/debian -name '*.deb' ! -name '*dbgsym*' | head -1)
-          pkg=$(find dist/arch -name '*.pkg.tar.zst' ! -name '*-debug-*' | head -1)
+          rpm=$(find dist/fedora -type f -name '*.rpm' ! -name '*debug*' ! -name '*.src.rpm')
+          suse=$(find dist/opensuse -type f -name '*.rpm' ! -name '*debug*' ! -name '*.src.rpm')
+          deb=$(find dist/debian -type f -name '*.deb' ! -name '*dbgsym*' ! -name '*-dbg_*')
+          pkg=$(find dist/arch -type f -name '*.pkg.tar.zst' ! -name '*-debug-*')
           test -n "$rpm"
+          test -n "$suse"
           test -n "$deb"
           test -n "$pkg"
-          python3 - "$VERSION" "$(basename "$rpm")" "$(basename "$deb")" "$(basename "$pkg")" << 'PY'
+          test "$(wc -l <<< "$rpm")" -eq 1
+          test "$(wc -l <<< "$suse")" -eq 1
+          test "$(wc -l <<< "$deb")" -eq 1
+          test "$(wc -l <<< "$pkg")" -eq 1
+          basename "$rpm" | grep -q '\.fc'
+          basename "$suse" | grep -q '\.opensuse\.'
+          tag="v${VERSION}"
+          python3 - "$VERSION" "$(basename "$rpm")" "$(basename "$deb")" "$(basename "$pkg")" "$(basename "$suse")" << 'PY'
           import pathlib, sys
-          version, rpm, deb, pkg = sys.argv[1:]
-          common = (
-              f"Pacote {version} do Spotlight. O código-fonte é a tag `v{version}`.\n\n"
-              "O GitHub Actions compilou este pacote. O build rodou os testes do Cargo.\n\n"
-              "Depende do GTK 3.\n"
-          )
-          pathlib.Path("fedora.md").write_text(
-              common
-              + "\nInstalação:\n\n```sh\n"
-              + f"sudo dnf install ./{rpm}\n```\n"
-          )
-          pathlib.Path("debian.md").write_text(
-              common
-              + "\nInstalação:\n\n```sh\n"
-              + f"sudo apt install ./{deb}\n```\n"
-          )
-          pathlib.Path("arch.md").write_text(
-              common
-              + "\nInstalação:\n\n```sh\n"
-              + f"sudo pacman -U {pkg}\n```\n"
-          )
+          version, rpm, deb, pkg, suse = sys.argv[1:]
+          pathlib.Path("notes.md").write_text(f"""Pacote {version} do Spotlight para Fedora, Debian, Arch Linux e openSUSE. O código-fonte é a tag `v{version}`.
+
+          O GitHub Actions compilou os quatro pacotes neste mesmo release. O build rodou os testes do Cargo. Os pacotes dependem do GTK 3. O RPM do openSUSE foi compilado no Tumbleweed.
+
+          Instalação, na distribuição em uso:
+
+          ```sh
+          curl -fsSL https://raw.githubusercontent.com/mmlo/spotlight/main/install.sh | sudo bash
+          ```
+
+          Pacotes neste release:
+
+          - `{rpm}` para o Fedora
+          - `{deb}` para o Debian
+          - `{pkg}` para o Arch Linux
+          - `{suse}` para o openSUSE Tumbleweed
+          """)
           PY
-          publish() {
-            tag=$1
-            title=$2
-            notes=$3
-            file=$4
-            if gh release view "$tag" >/dev/null 2>&1; then
-              gh release upload "$tag" "$file" --clobber
-              gh release edit "$tag" --title "$title" --notes-file "$notes"
-            else
-              gh release create "$tag" "$file" --target "$SHA" --title "$title" --notes-file "$notes"
-            fi
-          }
-          publish "v${VERSION}-fedora" "${VERSION} para o Fedora" fedora.md "$rpm"
-          publish "v${VERSION}-debian" "${VERSION} para o Debian" debian.md "$deb"
-          publish "v${VERSION}-arch" "${VERSION} para o Arch Linux" arch.md "$pkg"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$rpm" "$suse" "$deb" "$pkg" --clobber
+            gh release edit "$tag" --title "${VERSION}" --notes-file notes.md --latest
+          else
+            gh release create "$tag" "$rpm" "$suse" "$deb" "$pkg" \
+              --verify-tag \
+              --target "$SHA" \
+              --title "${VERSION}" \
+              --notes-file notes.md \
+              --latest
+          fi
