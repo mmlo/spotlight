@@ -1,0 +1,22 @@
+[package]
+name = "spotlight"
+version = "1.0.0"
+edition = "2021"
+description = "Search applications, files, calculations, and the web"
+license = "MIT"
+repository = "https://github.com/mmlo/spotlight"
+authors = ["mmlo"]
+
+[[bin]]
+name = "spotlight"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
+gio = { version = "0.18", features = ["v2_66"] }
+gdk = "0.18"
+glib = "0.18"
+cairo-rs = "0.18"
+pango = "0.18"
+zbus = { version = "4", features = ["blocking"] }
+zvariant = "4"

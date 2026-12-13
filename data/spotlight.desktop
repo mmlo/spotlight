@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Spotlight
+Comment=Search applications, files, and the web
+Exec=spotlight
+Icon=spotlight
+Terminal=false
+Type=Application
+Categories=Utility;
+StartupWMClass=Spotlight
+Keywords=Search;Launcher;Calculator;
