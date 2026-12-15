@@ -6,6 +6,7 @@ pkgdesc='Search applications, files, calculations, and the web'
 arch=('x86_64')
 url='https://github.com/mmlo/spotlight'
 license=('MIT')
+options=('!lto')
 depends=('gtk3')
 makedepends=('cargo' 'gtk3' 'gdk-pixbuf2' 'pkgconf')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/mmlo/spotlight/archive/refs/tags/v$pkgver.tar.gz")
