@@ -8,3 +8,5 @@ debian/spotlight/
 *.deb
 *.buildinfo
 *.changes
+.env
+docs/proxmox-vm.md

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Spotlight para Linux: histórico",
+  "short_name": "Spotlight Histórico",
+  "description": "Permite ao Spotlight para Linux pesquisar o histórico deste perfil quando você autoriza a conexão local.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "incognito": "not_allowed",
+  "permissions": ["nativeMessaging", "storage", "alarms"],
+  "optional_permissions": ["history"],
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "action": {
+    "default_title": "Spotlight Histórico",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

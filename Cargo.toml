@@ -11,6 +11,10 @@ authors = ["mmlo"]
 name = "spotlight"
 path = "src/main.rs"
 
+[[bin]]
+name = "spotlight-shell-plugin"
+path = "src/bin/spotlight-shell-plugin.rs"
+
 [dependencies]
 gtk = { version = "0.18", features = ["v3_24"] }
 gio = { version = "0.18", features = ["v2_66"] }
@@ -21,3 +25,7 @@ cairo-rs = "0.18"
 pango = "0.18"
 zbus = { version = "4", features = ["blocking"] }
 zvariant = "4"
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
+libc = "0.2"
+serde_json = "1"
+url = "2.5"

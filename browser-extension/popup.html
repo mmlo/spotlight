@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spotlight Histórico</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><img src="icons/icon-48.png" width="32" height="32" alt=""><h1>Spotlight Histórico</h1></header>
+  <p>Autorize a pesquisa no histórico deste perfil pelo Spotlight no Linux. Os resultados ficam no seu computador.</p>
+  <p class="status" id="status" role="status" aria-live="polite">Verificando conexão…</p>
+  <button id="toggle" type="button" disabled>Conectar este perfil</button>
+  <button id="retry" type="button" class="secondary" hidden>Tentar novamente</button>
+  <p class="hint">Conecte apenas um perfil por navegador. A extensão não funciona em janelas anônimas.</p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
