@@ -26,6 +26,7 @@ check() {
 package() {
     cd "$srcdir/$pkgname-$pkgver"
     install -Dm755 target/release/spotlight "$pkgdir/usr/bin/spotlight"
+    install -Dm755 target/release/spotlight-shell-plugin "$pkgdir/usr/bin/spotlight-shell-plugin"
     install -Dm644 data/spotlight.desktop "$pkgdir/usr/share/applications/spotlight.desktop"
     install -Dm644 data/spotlight.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/spotlight.svg"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

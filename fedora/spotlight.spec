@@ -8,6 +8,7 @@ Source0:        spotlight-%{version}.tar.gz
 
 BuildRequires:  cargo
 BuildRequires:  rust
+BuildRequires:  gcc
 BuildRequires:  gtk3-devel
 %if 0%{?suse_version}
 BuildRequires:  gdk-pixbuf-devel
@@ -33,6 +34,7 @@ cargo build --release --locked
 
 %install
 install -Dm755 target/release/spotlight %{buildroot}%{_bindir}/spotlight
+install -Dm755 target/release/spotlight-shell-plugin %{buildroot}%{_bindir}/spotlight-shell-plugin
 install -Dm644 data/spotlight.desktop %{buildroot}%{_datadir}/applications/spotlight.desktop
 install -Dm644 data/spotlight.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/spotlight.svg
 
@@ -42,6 +44,7 @@ cargo test --release --locked
 %files
 %license LICENSE
 %{_bindir}/spotlight
+%{_bindir}/spotlight-shell-plugin
 %{_datadir}/applications/spotlight.desktop
 %{_datadir}/icons/hicolor/scalable/apps/spotlight.svg
 

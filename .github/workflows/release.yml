@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
@@ -14,23 +16,31 @@ on:
 permissions:
   contents: write
 
-# One release, vX.Y.Z, receives the Fedora, Debian, Arch, and openSUSE
-# packages. A ref whose name contains a hyphen is skipped so an older
-# distro tag cannot start another release.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+# One release, vX.Y.Z or vX.Y.Z.N, receives the Fedora, Debian, Arch, and
+# openSUSE packages. A tag whose name contains a hyphen is skipped so an
+# older distro tag cannot start another release.
 jobs:
   prepare:
-    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-')
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'branch' || !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     outputs:
+      base_version: ${{ steps.meta.outputs.base_version }}
       version: ${{ steps.meta.outputs.version }}
       sha: ${{ steps.meta.outputs.sha }}
+      short_sha: ${{ steps.meta.outputs.short_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.ref || github.sha }}
+          fetch-depth: 0
       - id: meta
         run: |
           set -euo pipefail
+          git fetch --tags --force
           cargo_ver=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           deb_ver=$(sed -n 's/^[^ ]* (\([^)]*\)).*/\1/p' debian/changelog | head -1)
           rpm_ver=$(awk '/^Version:/ { print $2; exit }' fedora/spotlight.spec)
@@ -39,11 +49,32 @@ jobs:
           test "$cargo_ver" = "$deb_ver"
           test "$cargo_ver" = "$rpm_ver"
           test "$cargo_ver" = "$pkg_ver"
+
+          sha=$(git rev-parse HEAD)
+          short_sha=$(git rev-parse --short HEAD)
+
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             test "${GITHUB_REF_NAME}" = "v${cargo_ver}"
+            version="${cargo_ver}"
+          else
+            base_tag="v${cargo_ver}"
+            if git rev-parse -q --verify "refs/tags/${base_tag}^{commit}" >/dev/null \
+              && git merge-base --is-ancestor "${base_tag}" HEAD; then
+              ahead=$(git rev-list --count "${base_tag}..HEAD")
+              if [ "$ahead" -gt 0 ]; then
+                version="${cargo_ver}.${ahead}"
+              else
+                version="${cargo_ver}"
+              fi
+            else
+              version="${cargo_ver}"
+            fi
           fi
-          echo "version=${cargo_ver}" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+          echo "base_version=${cargo_ver}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${short_sha}" >> "$GITHUB_OUTPUT"
 
   debian:
     needs: prepare
@@ -62,6 +93,18 @@ jobs:
         run: |
           set -euo pipefail
           apt-get install -y build-essential debhelper pkg-config libgtk-3-dev libgdk-pixbuf-2.0-dev rustc cargo
+          version="${{ needs.prepare.outputs.version }}"
+          base_version="${{ needs.prepare.outputs.base_version }}"
+          if [ "$version" != "$base_version" ]; then
+            tmp=$(mktemp)
+            {
+              printf 'spotlight (%s) unstable; urgency=medium\n\n' "$version"
+              printf '  * Automated build from commit %s.\n\n' "${{ needs.prepare.outputs.short_sha }}"
+              printf ' -- mmlo <https://github.com/mmlo/spotlight>  %s\n\n' "$(date -R -u)"
+              cat debian/changelog
+            } > "$tmp"
+            mv "$tmp" debian/changelog
+          fi
           dpkg-buildpackage -us -uc -b
           mkdir -p /tmp/out
           find .. -maxdepth 1 -type f -name 'spotlight_*.deb' ! -name '*dbgsym*' ! -name '*-dbg_*' -exec cp {} /tmp/out/ \;
@@ -88,8 +131,9 @@ jobs:
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          dnf install -y cargo rust gtk3-devel gdk-pixbuf2-devel pkgconf rpm-build
+          dnf install -y cargo rust gcc gtk3-devel gdk-pixbuf2-devel pkgconf rpm-build
           version="${{ needs.prepare.outputs.version }}"
+          sed -i "s/^Version:.*/Version:        ${version}/" fedora/spotlight.spec
           mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           git archive --format=tar.gz --prefix="spotlight-${version}/" \
             -o "/tmp/rpm/SOURCES/spotlight-${version}.tar.gz" HEAD
@@ -131,6 +175,7 @@ jobs:
           # The tagged spec uses Fedora package names. openSUSE calls the
           # library libgtk-3-0 and the image headers gdk-pixbuf-devel.
           sed -i \
+            -e "s/^Version:.*/Version:        ${version}/" \
             -e 's/^Requires:[[:space:]]*gtk3$/Requires:       libgtk-3-0/' \
             -e 's/^BuildRequires:[[:space:]]*gdk-pixbuf2-devel$/BuildRequires:  gdk-pixbuf-devel/' \
             fedora/spotlight.spec
@@ -177,7 +222,10 @@ jobs:
           git archive --format=tar.gz --prefix="spotlight-${version}/" \
             -o "$work/spotlight-${version}.tar.gz" HEAD
           cp arch/PKGBUILD "$work/PKGBUILD"
-          sed -i 's|^source=.*|source=("spotlight-'"${version}"'.tar.gz")|' "$work/PKGBUILD"
+          sed -i \
+            -e "s|^pkgver=.*|pkgver=${version}|" \
+            -e 's|^source=.*|source=("spotlight-'"${version}"'.tar.gz")|' \
+            "$work/PKGBUILD"
           useradd --create-home builder
           chown -R builder "$work" /tmp/out
           (cd "$work" && runuser -u builder -- env PKGDEST=/tmp/out makepkg --noconfirm)
@@ -248,7 +296,6 @@ jobs:
             gh release edit "$tag" --title "${VERSION}" --notes-file notes.md --latest
           else
             gh release create "$tag" "$rpm" "$suse" "$deb" "$pkg" \
-              --verify-tag \
               --target "$SHA" \
               --title "${VERSION}" \
               --notes-file notes.md \
