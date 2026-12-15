@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 18px; width: 275px; font: 14px/1.45 system-ui,sans-serif; }
+header { display: flex; align-items: center; gap: 10px; }
+h1 { font-size: 16px; margin: 0; }
+p { margin: 12px 0; }
+.status { font-weight: 600; }
+button { font: inherit; width: 100%; background: #2851d4; color: white; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+button:disabled { opacity: .65; cursor: default; }
+button.secondary { background: transparent; color: inherit; border-color: currentColor; margin-top: 8px; }
+.hint { font-size: 12px; margin-bottom: 0; }

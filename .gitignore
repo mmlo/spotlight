@@ -8,3 +8,4 @@ debian/spotlight/
 *.deb
 *.buildinfo
 *.changes
+.env
