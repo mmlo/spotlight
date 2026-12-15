@@ -855,11 +855,11 @@ fn connect(panel: &Rc<RefCell<Panel>>) {
                 return glib::Propagation::Stop;
             }
             if key == keys::Up {
-                nudge(&panel_keys.borrow().list, -1);
+                nudge_panel(&panel_keys, -1);
                 return glib::Propagation::Stop;
             }
             if key == keys::Down {
-                nudge(&panel_keys.borrow().list, 1);
+                nudge_panel(&panel_keys, 1);
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
@@ -2679,6 +2679,12 @@ fn execute_command(panel: &RefCell<Panel>, cmd: &str) -> bool {
     }
 }
 
+fn nudge_panel(panel: &RefCell<Panel>, delta: i32) {
+    // Drop the `Panel` borrow before `select_row` synchronously fires `row-selected`.
+    let list = panel.borrow().list.clone();
+    nudge(&list, delta);
+}
+
 fn nudge(list: &ListBox, delta: i32) {
     let count = list.children().len() as i32;
     if count == 0 {
@@ -3175,19 +3181,34 @@ mod ui_tests {
         let panel = Rc::new(RefCell::new(build(&app)));
         connect(&panel);
 
-        let mut files = vec![IndexedFile {
-            title: "sample_photo.png".into(),
-            title_folded: "sample_photo.png".into(),
-            path: png_path.to_string_lossy().into_owned(),
-            directory: false,
-            size: 1024,
-            mtime: 100,
-            media: MediaKind::Image,
-            dimensions: Some((64, 64)),
-            usage_score: 50,
-            tags: Vec::new(),
-            recent_app: None,
-        }];
+        let mut files = vec![
+            IndexedFile {
+                title: "sample_doc.md".into(),
+                title_folded: "sample_doc.md".into(),
+                path: tmp.join("sample_doc.md").to_string_lossy().into_owned(),
+                directory: false,
+                size: 128,
+                mtime: 300,
+                media: MediaKind::Document,
+                dimensions: None,
+                usage_score: 200,
+                tags: Vec::new(),
+                recent_app: None,
+            },
+            IndexedFile {
+                title: "sample_photo.png".into(),
+                title_folded: "sample_photo.png".into(),
+                path: png_path.to_string_lossy().into_owned(),
+                directory: false,
+                size: 1024,
+                mtime: 100,
+                media: MediaKind::Image,
+                dimensions: Some((64, 64)),
+                usage_score: 50,
+                tags: Vec::new(),
+                recent_app: None,
+            },
+        ];
         if has_ffmpeg {
             files.push(IndexedFile {
                 title: "sample_clip.mp4".into(),
@@ -3240,6 +3261,24 @@ mod ui_tests {
                     && panel.borrow().preview_image.pixbuf().is_some()
             });
         }
+
+        // 3b. Moving from a non-media row (row 0) to a media row via Up/Down opens preview
+        entry.set_text("sample_doc");
+        pump(|| {
+            panel.borrow().results.len() == 1 && !panel.borrow().preview_box.is_visible()
+        });
+        entry.set_text("sample_");
+        pump(|| {
+            panel.borrow().results.len() >= 2
+                && !panel.borrow().preview_box.is_visible()
+        });
+        nudge_panel(&panel, 1);
+        pump(|| {
+            panel.borrow().preview_box.is_visible()
+                && panel.borrow().window.allocated_width() >= 950
+        });
+        nudge_panel(&panel, -1);
+        pump(|| !panel.borrow().preview_box.is_visible());
 
         // 4. Switching to calculator mode hides preview & stops ffmpeg cleanly
         entry.set_text("= a = 15");
