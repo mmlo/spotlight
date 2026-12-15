@@ -17,6 +17,7 @@ override_dh_auto_test:
 
 override_dh_auto_install:
 	install -Dm755 target/release/spotlight debian/spotlight/usr/bin/spotlight
+	install -Dm755 target/release/spotlight-shell-plugin debian/spotlight/usr/bin/spotlight-shell-plugin
 	install -Dm644 data/spotlight.desktop debian/spotlight/usr/share/applications/spotlight.desktop
 	install -Dm644 data/spotlight.svg debian/spotlight/usr/share/icons/hicolor/scalable/apps/spotlight.svg
 
