@@ -306,7 +306,7 @@ pub fn base64_decode(input: &str) -> Option<Vec<u8>> {
         };
         vals.push(v);
     }
-    if padding > 0 && clean.len() % 4 != 0 {
+    if padding > 0 && (clean.len() & 3) != 0 {
         return None;
     }
     if vals.len() % 4 == 1 {
