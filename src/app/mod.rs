@@ -1365,7 +1365,7 @@ pub(crate) fn load_applications() -> Vec<SpotEntry> {
             pinned: false,
         });
     }
-    apps.sort_by(|left, right| left.title.to_lowercase().cmp(&right.title.to_lowercase()));
+    apps.sort_by_key(|left| left.title.to_lowercase());
     apps
 }
 

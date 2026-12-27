@@ -152,32 +152,28 @@ pub(crate) fn connect_ai_script_rates_buffer_channels(panel: &Rc<RefCell<Panel>>
                     st.rendered_count = 0;
                 }
             }
-            "copy_downloads" => {
-                if !processed_paths.is_empty() {
-                    let mut st = panel.borrow_mut();
-                    for p in &processed_paths {
-                        st.file_buffer.remove(p);
-                    }
-                    if st.file_buffer.is_empty() {
-                        st.buffer_mode = false;
-                    }
-                    st.rendered_count = 0;
+            "copy_downloads" if !processed_paths.is_empty() => {
+                let mut st = panel.borrow_mut();
+                for p in &processed_paths {
+                    st.file_buffer.remove(p);
                 }
+                if st.file_buffer.is_empty() {
+                    st.buffer_mode = false;
+                }
+                st.rendered_count = 0;
             }
-            "trash_all" => {
-                if !processed_paths.is_empty() {
-                    let mut st = panel.borrow_mut();
-                    let trashed_set: std::collections::HashSet<&String> =
-                        processed_paths.iter().collect();
-                    for p in &processed_paths {
-                        st.file_buffer.remove(p);
-                    }
-                    st.files.retain(|f| !trashed_set.contains(&f.path));
-                    if st.file_buffer.is_empty() {
-                        st.buffer_mode = false;
-                    }
-                    st.rendered_count = 0;
+            "trash_all" if !processed_paths.is_empty() => {
+                let mut st = panel.borrow_mut();
+                let trashed_set: std::collections::HashSet<&String> =
+                    processed_paths.iter().collect();
+                for p in &processed_paths {
+                    st.file_buffer.remove(p);
                 }
+                st.files.retain(|f| !trashed_set.contains(&f.path));
+                if st.file_buffer.is_empty() {
+                    st.buffer_mode = false;
+                }
+                st.rendered_count = 0;
             }
             _ => {}
         }
