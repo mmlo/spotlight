@@ -1,13 +1,98 @@
 //! System quick actions and contextual file/result actions for Linux desktops.
 
+use crate::ai;
+use crate::devtools;
+use crate::fold::fold_text;
+use crate::i18n;
 use crate::indexer;
 use crate::query::{Action, Entry, Kind, Scored};
+use crate::quicklinks;
 use gio::prelude::*;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+/// Spawn a detached child process and reap it on a lightweight thread so Spotlight never
+/// accumulates `<defunct>` zombie processes over a long desktop session.
+pub fn spawn_reaped(mut cmd: Command) -> bool {
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    let _ = std::thread::Builder::new()
+        .name("spot-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    true
+}
+
+/// Recursively copy a file or directory without following symlinks and without overwriting.
+pub fn copy_path_recursive(src: &Path, dst: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "refusing to copy symlink",
+        ));
+    }
+    if meta.is_file() {
+        let src_file = gio::File::for_path(src);
+        let dst_file = gio::File::for_path(dst);
+        src_file
+            .copy(
+                &dst_file,
+                gio::FileCopyFlags::NONE,
+                None::<&gio::Cancellable>,
+                None,
+            )
+            .map_err(io::Error::other)?;
+        return Ok(());
+    }
+    if meta.is_dir() {
+        let src_canon = fs::canonicalize(src)?;
+        let dst_canon_target = if dst.exists() {
+            fs::canonicalize(dst)?
+        } else {
+            let parent = dst.parent().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "destination has no parent")
+            })?;
+            let name = dst.file_name().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "destination has no file name")
+            })?;
+            fs::canonicalize(parent)?.join(name)
+        };
+        if dst_canon_target == src_canon || dst_canon_target.starts_with(&src_canon) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cannot copy directory into itself",
+            ));
+        }
+
+        // Snapshot directory entries BEFORE creating `dst`.
+        let entries: Vec<fs::DirEntry> = fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
+        fs::create_dir(dst)?;
+        for entry in entries {
+            let child_src = entry.path();
+            if fs::symlink_metadata(&child_src)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(true)
+            {
+                continue;
+            }
+            let child_dst = dst.join(entry.file_name());
+            copy_path_recursive(&child_src, &child_dst)?;
+        }
+        return Ok(());
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "unsupported file type",
+    ))
+}
 
 pub fn command_entries(filter: &str, context_entry: Option<&Entry>) -> Vec<Scored> {
-    let q = filter.trim().to_lowercase();
+    let q = fold_text(filter.trim());
     let mut out = Vec::new();
 
     // 1. Contextual actions if a file/folder or result is active.
@@ -15,11 +100,12 @@ pub fn command_entries(filter: &str, context_entry: Option<&Entry>) -> Vec<Score
         out.extend(contextual_actions(ctx, &q));
     }
 
-    // 2. Dynamic parametric commands (volume N, sleep em N min, etc.)
+    // 2. Dynamic parametric commands (volume N, sleep in N min, etc.)
     if let Some(vol) = parse_volume_command(&q) {
+        let vol_s = vol.to_string();
         out.push(cmd_entry(
-            &format!("Definir volume para {vol}%"),
-            "Áudio do sistema",
+            &i18n::tr_fmt("actions.volume_set", &[("vol", &vol_s)]),
+            &i18n::tr("actions.volume_detail"),
             "audio-volume-high-symbolic",
             Action::Command,
             &format!("volume:{vol}"),
@@ -27,9 +113,10 @@ pub fn command_entries(filter: &str, context_entry: Option<&Entry>) -> Vec<Score
         ));
     }
     if let Some(mins) = parse_sleep_timer_command(&q) {
+        let mins_s = mins.to_string();
         out.push(cmd_entry(
-            &format!("Suspender computador em {mins} min"),
-            "Temporizador de suspensão",
+            &i18n::tr_fmt("actions.sleep_timer", &[("mins", &mins_s)]),
+            &i18n::tr("actions.sleep_timer_detail"),
             "system-suspend-symbolic",
             Action::Command,
             &format!("sleep:{mins}"),
@@ -40,7 +127,7 @@ pub fn command_entries(filter: &str, context_entry: Option<&Entry>) -> Vec<Score
         if let Some(ctx) = context_entry.filter(|e| e.kind == Kind::File) {
             if !tag_rest.is_empty() && !tag_rest.contains(char::is_whitespace) {
                 out.push(cmd_entry(
-                    &format!("Adicionar tag #{tag_rest}"),
+                    &i18n::tr_fmt("actions.add_tag", &[("tag", tag_rest)]),
                     &ctx.title,
                     "tag-symbolic",
                     Action::TagFile,
@@ -51,121 +138,61 @@ pub fn command_entries(filter: &str, context_entry: Option<&Entry>) -> Vec<Score
         }
     }
 
-    // 3. Built-in quick actions catalog.
-    let builtins: &[(&str, &str, &str, &str, &str)] = &[
-        (
-            "Abrir Terminal",
-            "Abre o emulador de terminal na pasta inicial",
-            "utilities-terminal",
-            "terminal:",
-            "terminal shell console bash zsh ptyxis",
-        ),
-        (
-            "Modo escuro",
-            "Ativa a aparência escura do desktop",
-            "weather-clear-night-symbolic",
-            "dark:on",
-            "modo escuro dark mode tema noite",
-        ),
-        (
-            "Modo claro",
-            "Ativa a aparência clara do desktop",
-            "weather-clear-symbolic",
-            "dark:off",
-            "modo claro light mode tema dia",
-        ),
-        (
-            "Wi-Fi ativar",
-            "Liga o adaptador Wi-Fi via NetworkManager",
-            "network-wireless-symbolic",
-            "wifi:on",
-            "wifi on ligar ativar rede",
-        ),
-        (
-            "Wi-Fi desativar",
-            "Desliga o adaptador Wi-Fi via NetworkManager",
-            "network-wireless-offline-symbolic",
-            "wifi:off",
-            "wifi off desligar desativar rede",
-        ),
-        (
-            "Silenciar áudio (Mute)",
-            "Alterna mudo na saída de áudio padrão",
-            "audio-volume-muted-symbolic",
-            "mute:toggle",
-            "mudo mute silencio audio volume",
-        ),
-        (
-            "Volume 30%",
-            "Ajusta o volume padrão para 30%",
-            "audio-volume-medium-symbolic",
-            "volume:30",
-            "volume 30 som audio",
-        ),
-        (
-            "Bloquear tela",
-            "Bloqueia a sessão atual do usuário",
-            "system-lock-screen-symbolic",
-            "lock",
-            "bloquear lock screen tela",
-        ),
-        (
-            "Suspender agora (Sleep)",
-            "Coloca o computador em suspensão",
-            "system-suspend-symbolic",
-            "sleep:0",
-            "sleep suspender dormir standby",
-        ),
-        (
-            "Histórico do Clipboard",
-            "Lista os últimos textos copiados",
-            "edit-paste-symbolic",
-            "clipboard:list",
-            "clipboard copiar colar historico area transferencia",
-        ),
-        (
-            "Limpar histórico do Clipboard",
-            "Remove itens salvos em memória",
-            "edit-clear-all-symbolic",
-            "clipboard:clear",
-            "limpar clipboard apagar historico",
-        ),
-        (
-            "Reindexar arquivos agora",
-            "Atualiza o índice incremental SQLite em segundo plano",
-            "view-refresh-symbolic",
-            "reindex",
-            "reindexar arquivos atualizar indice",
-        ),
-        (
-            "Atualizar cotações de moedas",
-            "Baixa taxas recentes em cache local",
-            "accessories-calculator",
-            "rates",
-            "moedas dolar euro cambio cotacao",
-        ),
+    // 2.5 DevTools & Quicklink/Snippet creation commands
+    out.extend(devtools::command_devtools(filter));
+    out.extend(quicklinks::command_entries(filter));
+
+    // 3. Built-in quick actions catalog (titles, details & keywords loaded from locales/*.json).
+    let builtins: &[(&str, &str, Action, &str)] = &[
+        ("windows.list", "preferences-system-windows-symbolic", Action::Command, "windows:list"),
+        ("browser.list", "web-browser-symbolic", Action::Command, "browser:list"),
+        ("tile.left", "view-dual-symbolic", Action::WindowTile, "left"),
+        ("tile.right", "view-dual-symbolic", Action::WindowTile, "right"),
+        ("tile.maximize", "window-maximize-symbolic", Action::WindowTile, "maximize"),
+        ("tile.center", "view-restore-symbolic", Action::WindowTile, "center"),
+        ("windows.install_gnome_ext", "preferences-system-windows-symbolic", Action::Command, "windows:install-gnome-ext"),
+        ("emoji.list", "face-smile-symbolic", Action::Command, "emoji:list"),
+        ("snippets.list", "document-edit-symbolic", Action::Command, "snippets:list"),
+        ("ai.open", "dialog-question-symbolic", Action::Command, "ai:open"),
+        ("buffer.open", "mail-attachment-symbolic", Action::Command, "buffer:open"),
+        ("scripts.create_sample", "utilities-terminal-symbolic", Action::Command, "scripts:create-sample"),
+        ("terminal.open", "utilities-terminal", Action::Command, "terminal:"),
+        ("theme.dark", "weather-clear-night-symbolic", Action::Command, "dark:on"),
+        ("theme.light", "weather-clear-symbolic", Action::Command, "dark:off"),
+        ("wifi.on", "network-wireless-symbolic", Action::Command, "wifi:on"),
+        ("wifi.off", "network-wireless-offline-symbolic", Action::Command, "wifi:off"),
+        ("audio.mute", "audio-volume-muted-symbolic", Action::Command, "mute:toggle"),
+        ("audio.vol30", "audio-volume-medium-symbolic", Action::Command, "volume:30"),
+        ("system.lock", "system-lock-screen-symbolic", Action::Command, "lock"),
+        ("system.sleep", "system-suspend-symbolic", Action::Command, "sleep:0"),
+        ("sleep.cancel", "process-stop-symbolic", Action::Command, "sleep:cancel"),
+        ("clipboard.list", "edit-paste-symbolic", Action::Command, "clipboard:list"),
+        ("clipboard.clear", "edit-clear-all-symbolic", Action::Command, "clipboard:clear"),
+        ("index.reindex", "view-refresh-symbolic", Action::Command, "reindex"),
+        ("calc.rates", "accessories-calculator", Action::Command, "rates"),
     ];
 
-    for (title, detail, icon, target, keywords) in builtins {
-        let score = score_action(&q, &title.to_lowercase(), keywords);
+    for (id, icon, action, target) in builtins {
+        let tr = i18n::action_text(id);
+        let score = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords));
         if let Some(score) = score {
-            out.push(cmd_entry(title, detail, icon, Action::Command, target, score));
+            out.push(cmd_entry(&tr.title, &tr.detail, icon, *action, target, score));
         }
     }
 
     let raw_cmd = filter.trim();
     if !raw_cmd.is_empty() {
         out.push(cmd_entry(
-            &format!("Executar “{raw_cmd}” no Terminal"),
-            "Abre o terminal padrão executando este comando",
+            &i18n::tr_fmt("actions.run_terminal", &[("cmd", raw_cmd)]),
+            &i18n::tr("actions.run_terminal_detail"),
             "utilities-terminal",
             Action::RunShellInTerminal,
             raw_cmd,
             320,
         ));
         out.push(cmd_entry(
-            &format!("Executar em segundo plano: {raw_cmd}"),
-            "Executa via sh -c sem abrir janela",
+            &i18n::tr_fmt("actions.run_background", &[("cmd", raw_cmd)]),
+            &i18n::tr("actions.run_background_detail"),
             "system-run-symbolic",
             Action::RunShellBackground,
             raw_cmd,
@@ -178,7 +205,7 @@ pub fn command_entries(filter: &str, context_entry: Option<&Entry>) -> Vec<Score
 }
 
 pub fn contextual_actions(entry: &Entry, filter: &str) -> Vec<Scored> {
-    let q = filter.trim().to_lowercase();
+    let q = fold_text(filter.trim());
     let mut out = Vec::new();
 
     match entry.kind {
@@ -191,73 +218,43 @@ pub fn contextual_actions(entry: &Entry, filter: &str) -> Vec<Scored> {
             };
 
             let candidates = [
-                (
-                    "Abrir",
-                    entry.target.as_str(),
-                    "document-open-symbolic",
-                    Action::OpenPath,
-                    entry.target.as_str(),
-                    "abrir open executar",
-                    1850,
-                ),
-                (
-                    "Terminal aqui",
-                    dir.to_str().unwrap_or(""),
-                    "utilities-terminal",
-                    Action::OpenInTerminal,
-                    dir.to_str().unwrap_or(""),
-                    "terminal aqui abrir pasta shell console",
-                    1820,
-                ),
-                (
-                    "Copiar caminho",
-                    entry.target.as_str(),
-                    "edit-copy-symbolic",
-                    Action::Copy,
-                    entry.target.as_str(),
-                    "copiar caminho path copy",
-                    1800,
-                ),
-                (
-                    "Revelar na pasta",
-                    dir.to_str().unwrap_or(""),
-                    "folder-open-symbolic",
-                    Action::RevealInFolder,
-                    entry.target.as_str(),
-                    "revelar mostrar pasta finder files nautilus",
-                    1780,
-                ),
-                (
-                    "Duplicar",
-                    entry.target.as_str(),
-                    "edit-copy",
-                    Action::DuplicateFile,
-                    entry.target.as_str(),
-                    "duplicar duplicate copia",
-                    1740,
-                ),
-                (
-                    "Mover para Lixeira",
-                    entry.target.as_str(),
-                    "user-trash-symbolic",
-                    Action::TrashFile,
-                    entry.target.as_str(),
-                    "lixeira apagar remover trash delete",
-                    1720,
-                ),
+                ("ctx.file.open", entry.target.as_str(), "document-open-symbolic", Action::OpenPath, entry.target.as_str(), 1850),
+                ("ctx.file.terminal", dir.to_str().unwrap_or(""), "utilities-terminal", Action::OpenInTerminal, dir.to_str().unwrap_or(""), 1820),
+                ("ctx.file.copy_path", entry.target.as_str(), "edit-copy-symbolic", Action::Copy, entry.target.as_str(), 1800),
+                ("ctx.file.buffer", entry.target.as_str(), "mail-attachment-symbolic", Action::BufferToggle, entry.target.as_str(), 1790),
+                ("ctx.file.reveal", dir.to_str().unwrap_or(""), "folder-open-symbolic", Action::RevealInFolder, entry.target.as_str(), 1780),
+                ("ctx.file.duplicate", entry.target.as_str(), "edit-copy", Action::DuplicateFile, entry.target.as_str(), 1740),
+                ("ctx.file.trash", entry.target.as_str(), "user-trash-symbolic", Action::TrashFile, entry.target.as_str(), 1720),
             ];
-            for (title, detail, icon, action, target, kw, base) in candidates {
-                if let Some(s) = score_action(&q, &title.to_lowercase(), kw) {
-                    out.push(cmd_entry(title, detail, icon, action, target, base + s));
+            for (id, detail, icon, action, target, base) in candidates {
+                let tr = i18n::action_text(id);
+                if let Some(s) = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords)) {
+                    out.push(cmd_entry(&tr.title, detail, icon, action, target, base + s));
                 }
             }
 
-            // "Abrir com <app>" options (for files)
+            if let Some(raw_tag) = q
+                .strip_prefix("tag ")
+                .or_else(|| q.strip_prefix("etiqueta "))
+                .map(|s| s.trim().trim_start_matches('#'))
+            {
+                if !raw_tag.is_empty() && !raw_tag.contains(char::is_whitespace) {
+                    out.push(cmd_entry(
+                        &i18n::tr_fmt("actions.add_tag", &[("tag", raw_tag)]),
+                        &entry.title,
+                        "tag-symbolic",
+                        Action::TagFile,
+                        &format!("{raw_tag}\0{}", entry.target),
+                        1950,
+                    ));
+                }
+            }
+
             if !entry.directory {
                 for (app_name, app_id, icon) in apps_for_file(path) {
-                    let title = format!("Abrir com {app_name}");
-                    let kw = format!("abrir com open with {}", app_name.to_lowercase());
-                    if let Some(s) = score_action(&q, &title.to_lowercase(), &kw) {
+                    let title = i18n::tr_fmt("actions.open_with", &[("app", &app_name)]);
+                    let kw = format!("open with abrir com {}", fold_text(&app_name));
+                    if let Some(s) = score_action(&q, &fold_text(&title), &kw) {
                         out.push(cmd_entry(
                             &title,
                             &entry.title,
@@ -271,9 +268,10 @@ pub fn contextual_actions(entry: &Entry, filter: &str) -> Vec<Scored> {
             }
         }
         Kind::Application | Kind::Settings => {
-            if let Some(s) = score_action(&q, "abrir aplicativo", "abrir launch open") {
+            let tr = i18n::action_text("ctx.file.open");
+            if let Some(s) = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords)) {
                 out.push(cmd_entry(
-                    &format!("Abrir {}", entry.title),
+                    &i18n::tr_fmt("actions.open_app", &[("title", &entry.title)]),
                     &entry.detail,
                     &entry.icon,
                     Action::Launch,
@@ -283,19 +281,23 @@ pub fn contextual_actions(entry: &Entry, filter: &str) -> Vec<Scored> {
             }
         }
         Kind::Web | Kind::History => {
-            if let Some(s) = score_action(&q, "abrir link", "abrir open url") {
-                out.push(cmd_entry(
-                    "Abrir no navegador",
+            let open_tr = i18n::action_text("ctx.web.open");
+            if let Some(s) = score_action(&q, &fold_text(&open_tr.title), &fold_text(&open_tr.keywords)) {
+                let mut open_item = cmd_entry(
+                    &open_tr.title,
                     &entry.target,
                     &entry.icon,
                     Action::OpenUrl,
                     &entry.target,
                     1850 + s,
-                ));
+                );
+                open_item.entry.history_browser_id = entry.history_browser_id.clone();
+                out.push(open_item);
             }
-            if let Some(s) = score_action(&q, "copiar url", "copiar link url copy") {
+            let copy_tr = i18n::action_text("ctx.web.copy");
+            if let Some(s) = score_action(&q, &fold_text(&copy_tr.title), &fold_text(&copy_tr.keywords)) {
                 out.push(cmd_entry(
-                    "Copiar URL",
+                    &copy_tr.title,
                     &entry.target,
                     "edit-copy-symbolic",
                     Action::Copy,
@@ -312,7 +314,7 @@ pub fn contextual_actions(entry: &Entry, filter: &str) -> Vec<Scored> {
                 {
                     let base = format!("{bus}\0{path}\0{result_id}");
                     for (idx, (action_key, label)) in entry.plugin_actions.iter().enumerate() {
-                        if let Some(s) = score_action(&q, &label.to_lowercase(), action_key) {
+                        if let Some(s) = score_action(&q, &fold_text(label), action_key) {
                             let mut scored = cmd_entry(
                                 label,
                                 &entry.title,
@@ -325,6 +327,183 @@ pub fn contextual_actions(entry: &Entry, filter: &str) -> Vec<Scored> {
                             out.push(scored);
                         }
                     }
+                }
+            }
+        }
+        Kind::Window => {
+            let win_actions = [
+                ("ctx.win.focus", Action::FocusWindow, entry.target.clone(), 1900),
+                ("ctx.win.close", Action::CloseWindow, entry.target.clone(), 1860),
+                ("tile.left", Action::WindowTile, format!("left\0{}", entry.target), 1830),
+                ("tile.right", Action::WindowTile, format!("right\0{}", entry.target), 1820),
+                ("tile.maximize", Action::WindowTile, format!("maximize\0{}", entry.target), 1810),
+                ("tile.center", Action::WindowTile, format!("center\0{}", entry.target), 1800),
+            ];
+            for (id, action, target, base) in win_actions {
+                let tr = i18n::action_text(id);
+                if let Some(s) = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords)) {
+                    out.push(cmd_entry(&tr.title, &entry.title, &entry.icon, action, &target, base + s));
+                }
+            }
+        }
+        Kind::Clipboard => {
+            if entry.action == Action::Copy {
+                let tr = i18n::action_text("ctx.clip.paste");
+                if let Some(s) = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords)) {
+                    out.push(cmd_entry(
+                        &tr.title,
+                        &entry.title,
+                        "edit-paste-symbolic",
+                        Action::PasteText,
+                        &entry.target,
+                        1900 + s,
+                    ));
+                }
+            }
+            if !entry.keywords.is_empty() {
+                let pin_id = if entry.pinned { "ctx.clip.unpin" } else { "ctx.clip.pin" };
+                let pin_tr = i18n::action_text(pin_id);
+                if let Some(s) = score_action(&q, &fold_text(&pin_tr.title), &fold_text(&pin_tr.keywords)) {
+                    out.push(cmd_entry(
+                        &pin_tr.title,
+                        &entry.title,
+                        "view-pin-symbolic",
+                        Action::ClipboardPin,
+                        &entry.keywords,
+                        1860 + s,
+                    ));
+                }
+                let del_tr = i18n::action_text("ctx.clip.delete");
+                if let Some(s) = score_action(&q, &fold_text(&del_tr.title), &fold_text(&del_tr.keywords)) {
+                    out.push(cmd_entry(
+                        &del_tr.title,
+                        &entry.title,
+                        "user-trash-symbolic",
+                        Action::ClipboardDelete,
+                        &entry.keywords,
+                        1800 + s,
+                    ));
+                }
+            }
+        }
+        Kind::DevTool => {
+            if entry.action == Action::KillProcess {
+                if let Some(pid_spec) = entry.target.strip_prefix("term:") {
+                    let pid_only = pid_spec.split(':').next().unwrap_or(pid_spec);
+                    let kill_tr = i18n::action_text("ctx.proc.sigkill");
+                    if let Some(s) = score_action(&q, &fold_text(&kill_tr.title), &fold_text(&kill_tr.keywords)) {
+                        out.push(cmd_entry(
+                            &kill_tr.title,
+                            &entry.title,
+                            "process-stop-symbolic",
+                            Action::KillProcess,
+                            &format!("kill:{pid_spec}"),
+                            1900 + s,
+                        ));
+                    }
+                    let copy_pid = i18n::tr_fmt("actions.copy_pid", &[("pid", pid_only)]);
+                    if let Some(s) = score_action(&q, &fold_text(&copy_pid), "copy copiar pid") {
+                        out.push(cmd_entry(
+                            &copy_pid,
+                            &entry.title,
+                            "edit-copy-symbolic",
+                            Action::Copy,
+                            pid_only,
+                            1840 + s,
+                        ));
+                    }
+                }
+            } else {
+                let tr = i18n::action_text("ctx.dev.copy");
+                if let Some(s) = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords)) {
+                    out.push(cmd_entry(
+                        &tr.title,
+                        &entry.title,
+                        "edit-copy-symbolic",
+                        Action::Copy,
+                        &entry.target,
+                        1850 + s,
+                    ));
+                }
+            }
+        }
+        Kind::Snippet | Kind::Emoji => {
+            let paste_tr = i18n::action_text("ctx.clip.paste");
+            if let Some(s) = score_action(&q, &fold_text(&paste_tr.title), &fold_text(&paste_tr.keywords)) {
+                out.push(cmd_entry(
+                    &paste_tr.title,
+                    &entry.title,
+                    "edit-paste-symbolic",
+                    Action::PasteText,
+                    &entry.target,
+                    1900 + s,
+                ));
+            }
+            if entry.kind == Kind::Snippet && !entry.keywords.is_empty() {
+                let rm = i18n::tr_fmt("actions.remove_snippet", &[("key", &entry.keywords)]);
+                if let Some(s) = score_action(&q, &fold_text(&rm), "remove delete remover apagar") {
+                    out.push(cmd_entry(
+                        &rm,
+                        &entry.title,
+                        "user-trash-symbolic",
+                        Action::QuicklinkManage,
+                        &format!("sn:rm\0{}", entry.keywords),
+                        1780 + s,
+                    ));
+                }
+            }
+        }
+        Kind::Quicklink => {
+            let copy_tr = i18n::action_text("ctx.web.copy");
+            if let Some(s) = score_action(&q, &fold_text(&copy_tr.title), &fold_text(&copy_tr.keywords)) {
+                out.push(cmd_entry(
+                    &copy_tr.title,
+                    &entry.target,
+                    "edit-copy-symbolic",
+                    Action::Copy,
+                    &entry.target,
+                    1850 + s,
+                ));
+            }
+            if !entry.keywords.is_empty() {
+                let rm = i18n::tr_fmt("actions.remove_quicklink", &[("key", &entry.keywords)]);
+                if let Some(s) = score_action(&q, &fold_text(&rm), "remove delete remover apagar") {
+                    out.push(cmd_entry(
+                        &rm,
+                        &entry.title,
+                        "user-trash-symbolic",
+                        Action::QuicklinkManage,
+                        &format!("ql:rm\0{}", entry.keywords),
+                        1780 + s,
+                    ));
+                }
+            }
+        }
+        Kind::Ai => {
+            if let Some(body) = &entry.preview_text {
+                if let Some(code) = ai::extract_first_code_block(body) {
+                    let tr = i18n::action_text("ctx.ai.copy_code");
+                    if let Some(s) = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords)) {
+                        out.push(cmd_entry(
+                            &tr.title,
+                            &code,
+                            "utilities-terminal-symbolic",
+                            Action::Copy,
+                            &code,
+                            1920 + s,
+                        ));
+                    }
+                }
+                let tr = i18n::action_text("ctx.ai.copy_all");
+                if let Some(s) = score_action(&q, &fold_text(&tr.title), &fold_text(&tr.keywords)) {
+                    out.push(cmd_entry(
+                        &tr.title,
+                        &entry.title,
+                        "edit-copy-symbolic",
+                        Action::Copy,
+                        body,
+                        1880 + s,
+                    ));
                 }
             }
         }
@@ -415,6 +594,9 @@ fn cmd_entry(
             dimensions: None,
             file_size: None,
             plugin_actions: Vec::new(),
+            preview_text: None,
+            color_rgba: None,
+            pinned: false,
         },
         score,
     }
@@ -431,10 +613,14 @@ pub fn parse_volume_command(q: &str) -> Option<u32> {
 }
 
 pub fn parse_sleep_timer_command(q: &str) -> Option<u64> {
-    let rest = q
-        .strip_prefix("sleep em ")
-        .or_else(|| q.strip_prefix("suspender em "))?
-        .trim();
+    let mut rest = None;
+    for prefix in i18n::triggers("cmd_sleep") {
+        if let Some(r) = q.strip_prefix(&prefix) {
+            rest = Some(r.trim());
+            break;
+        }
+    }
+    let rest = rest?;
     let num_part = rest
         .split_whitespace()
         .next()?
@@ -444,15 +630,32 @@ pub fn parse_sleep_timer_command(q: &str) -> Option<u64> {
     (1..=1440).contains(&mins).then_some(mins)
 }
 
-fn configured_terminal_exec() -> Option<String> {
+fn configured_terminal_exec() -> Option<(String, Vec<String>)> {
     let schema = gio::SettingsSchemaSource::default()?
         .lookup("org.gnome.desktop.default-applications.terminal", true)?;
     if !schema.has_key("exec") {
         return None;
     }
     let settings = gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None);
-    let exec = settings.string("exec").trim().to_string();
-    (!exec.is_empty()).then_some(exec)
+    let raw = settings.string("exec").trim().to_string();
+    if raw.is_empty() {
+        return None;
+    }
+    let argv = glib::shell_parse_argv(&raw).ok()?;
+    let mut iter = argv.into_iter().map(|s| s.to_string_lossy().into_owned());
+    let bin = iter.next()?;
+    Some((bin, iter.collect()))
+}
+
+fn user_shell_bin() -> String {
+    std::env::var("SHELL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| {
+            let p = Path::new(s);
+            p.is_absolute() && p.is_file()
+        })
+        .unwrap_or_else(|| "/bin/sh".to_string())
 }
 
 fn dir_flag_for_terminal(bin: &str) -> Option<&'static str> {
@@ -474,34 +677,34 @@ pub fn open_terminal(dir: &Path) -> bool {
         dir.parent().unwrap_or_else(|| Path::new("/"))
     };
 
-    if let Some(exec) = configured_terminal_exec() {
+    if let Some((exec, extra_args)) = configured_terminal_exec() {
         if exec == "xdg-terminal-exec" {
             let dir_arg = format!("--dir={}", target.display());
-            if Command::new("xdg-terminal-exec")
-                .arg(&dir_arg)
-                .current_dir(target)
-                .spawn()
-                .is_ok()
-            {
+            let mut cmd = Command::new("xdg-terminal-exec");
+            cmd.args(&extra_args).arg(&dir_arg).current_dir(target);
+            if spawn_reaped(cmd) {
                 return true;
             }
         } else if let Some(flag) = dir_flag_for_terminal(&exec) {
-            if Command::new(&exec).arg(flag).arg(target).spawn().is_ok() {
+            let mut cmd = Command::new(&exec);
+            cmd.args(&extra_args).arg(flag).arg(target);
+            if spawn_reaped(cmd) {
                 return true;
             }
-        } else if Command::new(&exec).current_dir(target).spawn().is_ok() {
-            return true;
+        } else {
+            let mut cmd = Command::new(&exec);
+            cmd.args(&extra_args).current_dir(target);
+            if spawn_reaped(cmd) {
+                return true;
+            }
         }
     }
 
     // Standard freedesktop default-terminal specification (honors ~/.config/xdg-terminals.list).
     let dir_arg = format!("--dir={}", target.display());
-    if Command::new("xdg-terminal-exec")
-        .arg(&dir_arg)
-        .current_dir(target)
-        .spawn()
-        .is_ok()
-    {
+    let mut xdg_cmd = Command::new("xdg-terminal-exec");
+    xdg_cmd.arg(&dir_arg).current_dir(target);
+    if spawn_reaped(xdg_cmd) {
         return true;
     }
 
@@ -518,12 +721,73 @@ pub fn open_terminal(dir: &Path) -> bool {
         ("xfce4-terminal", &["--working-directory"]),
     ];
     for (bin, args) in candidates {
-        if Command::new(bin)
-            .args(*args)
-            .arg(target)
-            .spawn()
-            .is_ok()
-        {
+        let mut cmd = Command::new(bin);
+        cmd.args(*args).arg(target);
+        if spawn_reaped(cmd) {
+            return true;
+        }
+    }
+    false
+}
+
+fn spawn_terminal_sh(home: &Path, sh_script: &str, sh_args: &[&str]) -> bool {
+    let mut xdg = Command::new("xdg-terminal-exec");
+    xdg.args(["--", "sh", "-c", sh_script])
+        .args(sh_args)
+        .current_dir(home);
+    if spawn_reaped(xdg) {
+        return true;
+    }
+
+    if let Some((exec, extra_args)) = configured_terminal_exec() {
+        let base = Path::new(&exec)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&exec);
+        let mut cmd = Command::new(&exec);
+        cmd.args(&extra_args);
+        match base {
+            "gnome-terminal" | "ptyxis" | "kgx" => {
+                cmd.args(["--", "sh", "-c", sh_script]).args(sh_args);
+            }
+            "xfce4-terminal" => {
+                cmd.args(["-x", "sh", "-c", sh_script]).args(sh_args);
+            }
+            "wezterm" => {
+                cmd.args(["start", "--", "sh", "-c", sh_script]).args(sh_args);
+            }
+            "kitty" => {
+                cmd.args(["sh", "-c", sh_script]).args(sh_args);
+            }
+            _ => {
+                cmd.args(["-e", "sh", "-c", sh_script]).args(sh_args);
+            }
+        }
+        cmd.current_dir(home);
+        if spawn_reaped(cmd) {
+            return true;
+        }
+    }
+
+    let candidates: &[(&str, &[&str])] = &[
+        ("ghostty", &["-e"]),
+        ("alacritty", &["-e"]),
+        ("kitty", &[]),
+        ("foot", &["-e"]),
+        ("wezterm", &["start", "--"]),
+        ("ptyxis", &["--"]),
+        ("kgx", &["--"]),
+        ("gnome-terminal", &["--"]),
+        ("konsole", &["-e"]),
+        ("xfce4-terminal", &["-x"]),
+    ];
+    for (bin, prefix) in candidates {
+        let mut cmd = Command::new(bin);
+        cmd.args(*prefix)
+            .args(["sh", "-c", sh_script])
+            .args(sh_args)
+            .current_dir(home);
+        if spawn_reaped(cmd) {
             return true;
         }
     }
@@ -534,40 +798,40 @@ pub fn run_shell_in_terminal(cmd: &str) -> bool {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
-    if Command::new("xdg-terminal-exec")
-        .args(["--hold", "--", "sh", "-c", cmd])
-        .current_dir(&home)
-        .spawn()
-        .is_ok()
-    {
-        return true;
-    }
-    let wrapped = format!("{cmd}; printf '\\n[Pressione Enter para fechar]'; read -r _");
-    for bin in ["ghostty", "alacritty", "kitty", "ptyxis", "gnome-terminal"] {
-        if Command::new(bin)
-            .args(["-e", "sh", "-c", &wrapped])
-            .current_dir(&home)
-            .spawn()
-            .is_ok()
-        {
-            return true;
-        }
-    }
-    false
+    let shell = user_shell_bin();
+    let close_msg = i18n::tr("actions.press_enter_close");
+    const HOLD_SH: &str = "\"$1\" -c \"$2\"\nprintf '\\n[%s]' \"$3\"\nread -r _";
+    spawn_terminal_sh(&home, HOLD_SH, &["spotlight-sh", &shell, cmd, &close_msg])
+}
+
+pub fn run_shell_in_terminal_confirmed(title: &str, cmd: &str) -> bool {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let shell = user_shell_bin();
+    let prompt_msg = i18n::tr_fmt("shell.confirm_prompt", &[("name", title)]);
+    let cancel_msg = i18n::tr("shell.cancelled");
+    let close_msg = i18n::tr("actions.press_enter_close");
+    const CONFIRM_SH: &str = "printf '%s ' \"$1\"\nread -r ans\ncase \"$ans\" in\n  [sSyY]*) \"$2\" -c \"$3\" ;;\n  *) printf '%s\\n' \"$4\" ;;\nesac\nprintf '\\n[%s]' \"$5\"\nread -r _";
+    spawn_terminal_sh(
+        &home,
+        CONFIRM_SH,
+        &["spotlight-sh", &prompt_msg, &shell, cmd, &cancel_msg, &close_msg],
+    )
 }
 
 pub fn run_shell_background(cmd: &str) -> bool {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"));
-    Command::new("sh")
+    let mut command = Command::new("sh");
+    command
         .args(["-c", cmd])
         .current_dir(&home)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .is_ok()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    spawn_reaped(command)
 }
 
 pub fn open_with_app(payload: &str) -> bool {
@@ -618,25 +882,33 @@ pub fn duplicate_file(path: &str) -> Option<PathBuf> {
     let parent = src.parent()?;
     let stem = src.file_stem()?.to_string_lossy();
     let ext = src.extension().and_then(|e| e.to_str());
+    let copy_word = i18n::tr("actions.copy_suffix");
     let mut candidate = if let Some(ext) = ext {
-        parent.join(format!("{stem} (cópia).{ext}"))
+        parent.join(format!("{stem} ({copy_word}).{ext}"))
     } else {
-        parent.join(format!("{stem} (cópia)"))
+        parent.join(format!("{stem} ({copy_word})"))
     };
     let mut idx = 2;
     while candidate.exists() && idx < 100 {
         candidate = if let Some(ext) = ext {
-            parent.join(format!("{stem} (cópia {idx}).{ext}"))
+            parent.join(format!("{stem} ({copy_word} {idx}).{ext}"))
         } else {
-            parent.join(format!("{stem} (cópia {idx})"))
+            parent.join(format!("{stem} ({copy_word} {idx})"))
         };
         idx += 1;
     }
-    let src_file = gio::File::for_path(src);
-    let dst_file = gio::File::for_path(&candidate);
-    src_file
-        .copy(&dst_file, gio::FileCopyFlags::NONE, None::<&gio::Cancellable>, None)
-        .ok()?;
+    if candidate.exists() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        candidate = if let Some(ext) = ext {
+            parent.join(format!("{stem} ({copy_word} {nanos}).{ext}"))
+        } else {
+            parent.join(format!("{stem} ({copy_word} {nanos})"))
+        };
+    }
+    copy_path_recursive(src, &candidate).ok()?;
     Some(candidate)
 }
 
@@ -709,14 +981,19 @@ pub fn toggle_mute() -> bool {
 
 pub fn lock_screen() -> bool {
     if let Ok(conn) = zbus::blocking::Connection::system() {
-        if let Ok(proxy) = zbus::blocking::Proxy::new(
-            &conn,
-            "org.freedesktop.login1",
-            "/org/freedesktop/login1",
-            "org.freedesktop.login1.Manager",
-        ) {
-            if proxy.call::<_, _, ()>("LockSessions", &()).is_ok() {
-                return true;
+        for path in [
+            "/org/freedesktop/login1/session/auto",
+            "/org/freedesktop/login1/session/self",
+        ] {
+            if let Ok(proxy) = zbus::blocking::Proxy::new(
+                &conn,
+                "org.freedesktop.login1",
+                path,
+                "org.freedesktop.login1.Session",
+            ) {
+                if proxy.call::<_, _, ()>("Lock", &()).is_ok() {
+                    return true;
+                }
             }
         }
     }
@@ -762,12 +1039,15 @@ mod tests {
 
     #[test]
     fn parses_volume_and_sleep_timers() {
+        i18n::set_locale_override(Some("pt-BR"));
         assert_eq!(parse_volume_command("volume 30"), Some(30));
         assert_eq!(parse_volume_command("vol 75%"), Some(75));
         assert_eq!(parse_volume_command("volume 200"), None);
+        assert_eq!(parse_sleep_timer_command("sleep in 20 min"), Some(20));
         assert_eq!(parse_sleep_timer_command("sleep em 30 min"), Some(30));
         assert_eq!(parse_sleep_timer_command("suspender em 15m"), Some(15));
         assert_eq!(parse_sleep_timer_command("sleep em 0 min"), None);
+        i18n::reload_from_env();
     }
 
     #[test]
@@ -787,6 +1067,9 @@ mod tests {
             dimensions: None,
             file_size: Some(12),
             plugin_actions: Vec::new(),
+            preview_text: None,
+            color_rgba: None,
+            pinned: false,
         };
         let actions = contextual_actions(&entry, "terminal");
         assert!(actions.iter().any(|s| s.entry.action == Action::OpenInTerminal));
@@ -812,6 +1095,9 @@ mod tests {
                 ("copy".into(), "Copiar comando".into()),
                 ("run".into(), "Executar comando".into()),
             ],
+            preview_text: None,
+            color_rgba: None,
+            pinned: false,
         };
         let actions = contextual_actions(&entry, "copiar");
         assert_eq!(actions.len(), 1);

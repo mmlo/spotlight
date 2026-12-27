@@ -13,13 +13,19 @@ override_dh_auto_build:
 	cargo build --release --locked
 
 override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
 	cargo test --release --locked
+endif
 
 override_dh_auto_install:
 	install -Dm755 target/release/spotlight debian/spotlight/usr/bin/spotlight
 	install -Dm755 target/release/spotlight-shell-plugin debian/spotlight/usr/bin/spotlight-shell-plugin
-	install -Dm644 data/spotlight.desktop debian/spotlight/usr/share/applications/spotlight.desktop
+	install -Dm644 data/spotlight.desktop debian/spotlight/usr/share/applications/dev.mmlo.Spotlight.desktop
 	install -Dm644 data/spotlight.svg debian/spotlight/usr/share/icons/hicolor/scalable/apps/spotlight.svg
+	install -Dm644 data/org.spotlight.shell.json debian/spotlight/usr/share/spotlight/plugins/org.spotlight.shell.json
+	install -Dm644 locales/en.json debian/spotlight/usr/share/spotlight/locales/en.json
+	install -Dm644 locales/pt-BR.json debian/spotlight/usr/share/spotlight/locales/pt-BR.json
 
 override_dh_auto_clean:
+	dh_auto_clean
 	rm -rf target

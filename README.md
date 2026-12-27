@@ -2,9 +2,9 @@
 
 Spotlight opens a search panel from any desktop that can run GTK 3. It finds applications, settings, files, recent editor workspaces, and clipboard items; previews images and videos; evaluates calculations and unit/currency conversions; runs system actions and plugins; and searches sites or browser history.
 
-The panel has no dependency on a particular desktop environment. A custom shortcut, or `spotlight` from a launcher, shows and hides it. A second launch toggles the same process. When `DISPLAY` is set, Spotlight uses the X11/XWayland backend so it can center itself on screen.
+The panel has no dependency on a particular desktop environment. A custom shortcut, or `spotlight` from a launcher, shows and hides it. A second launch toggles the same process. On Wayland compositors that implement `zwlr_layer_shell_v1` (KDE Plasma, Hyprland, Sway, Niri, COSMIC, River, Wayfire, Labwc) with `gtk-layer-shell` installed, Spotlight uses native Wayland layer-shell; otherwise, when `DISPLAY` is set (such as GNOME Wayland or X11), Spotlight uses X11/XWayland so it can position itself reliably on screen.
 
-The panel is a centred card. A dark desktop gets a charcoal card; a light desktop gets an off-white one. Spotlight reads that choice when it starts.
+The panel is a centred card. A dark desktop gets a charcoal card; a light desktop gets an off-white one. Spotlight tracks desktop dark/light theme changes live without restarting.
 
 ![Spotlight open](docs/spotlight.png)
 
@@ -20,22 +20,28 @@ Prefixes switch Spotlight into dedicated modes (indicated by a pill in the searc
 
 | Prefix | Mode | What it searches |
 | --- | --- | --- |
-| *(none)* | All | Everything enabled (apps, settings, files, math, web, history, workspaces, plugins). |
-| `@` | Apps | Applications and system settings only (`@firefox`). |
+| *(none)* | All | Everything enabled (apps with diacritic-insensitive matching & query frecency, settings, files, math, inline devtools, quicklinks, web, history, workspaces, scripts, plugins). |
+| `@` | Apps | Applications and system settings only (`@firefox`, up to 150 scrollable results). |
 | `/` | Files | Indexed files and folders only, including path substring matching (`/notes`, `/etc/hosts`). |
-| `#` | Tags | Files tagged with `#tag` in Spotlight's index (`#work`). |
+| `#` | Tags / Color | Files tagged with `#tag` (`#work`), plus live HEX color swatches (`#ff5733`). |
 | `=` | Calculator | Expressions, session variables, percentages, and unit/currency conversions (`= 2+2`, `= a * 3.5`). |
-| `>` | Commands | Built-in quick system actions, shell execution, and command-category native plugins (`> dark`, `> volume 50`). |
-| `!` | Shell | Shell/command native plugins directly (e.g., `spotlight-shell-plugin`, `!deploy`). |
-| `clipboard`, `clip` | Clipboard | In-memory clipboard history (`clip token`). |
+| `>` | Commands | Built-in quick system actions, tiling, port/process killer (`> port 3000`, `> kill node`), quicklink/snippet creation, script commands, and command plugins. |
+| `!` | Shell | Shell/command native plugins and drop-in `@spotlight`/`@raycast` scripts (`!deploy`). |
+| `w `, `win`, `windows`, `janelas` | Windows | Async Open Window Switcher & Tiling across KDE Plasma 5/6 Wayland (zero-install KWin D-Bus), GNOME Wayland (companion extension), Hyprland, Sway/i3, Niri, wlroots (`wlrctl`: Labwc/Wayfire/River), and X11 (`w chrome`). |
+| `b `, `hist`, `history`, `bookmarks` | Browser | Extension-free free-text search across browser history and bookmarks (`b rust`, `hist docs`, `bookmarks`). Works live even while Chrome/Brave/Edge/Firefox are open. |
+| `:` | Emoji | Localized & English emoji and Unicode symbol picker (`:fire`, `:fogo`, `:arrow`, `:check`). |
+| `;` | Snippets | Dynamic text snippets expanding `{date}`, `{time}`, `{iso}`, `{uuid}`, and `{clipboard}` (`;iso`, `;sig`). |
+| `?` | Quick AI | Streaming inline Quick AI in the side preview pane (local Ollama or Gemini/OpenAI/Anthropic BYOK via env vars or `~/.config/spotlight/ai.env` `0600`; supports `{clipboard}`). |
+| `clipboard`, `clip` | Clipboard | Persistent (SQLite `0600`) rich clipboard vault for text, colors, and images with pinning and password-manager exclusion. |
+| `buffer` | File Buffer | Multi-file staging buffer (`Alt+Up` to stage, `Alt+Down` for batch ZIP/copy/trash/multi-URI drag). |
 
 ### Examples
 
 | Query | Result |
 | --- | --- |
-| `2+2`, `(3+4)*5`, `sqrt(16)`, `15% de 200` | Evaluates the expression. `Enter` copies the result and saves it to `ans`. |
+| `2+2`, `(3+4)*5`, `sqrt(16)`, `15% of 200` | Evaluates the expression. `Enter` copies the result and saves it to `ans`. |
 | `a = 15` | Saves a session variable (`a`) and copies its value for reuse in expressions. |
-| `10 km to mi`, `32 f to c`, `10 usd em brl` | Converts units or currencies. `to`, `em`, `para`, and `in` are accepted. |
+| `10 km to mi`, `32 f to c`, `$100 to brl` | Converts units or currencies. `to`, `in`, `em`, and `para` are accepted. |
 | `x.com`, `https://example.com/a` | Opens that address or a recent visit to that domain. |
 | `google: text` | Google results for the text. |
 | `grok: text`, `chatgpt: text`, `claude: text`, `deepseek: text`, `qwen: text`, `gemini: text` | Opens that site with the text in the link. |
@@ -43,27 +49,29 @@ Prefixes switch Spotlight into dedicated modes (indicated by a pill in the searc
 
 ### Navigation & Shortcuts
 
-- `Enter`: activates or opens the selected row (or copies the value for calculator, converter, and clipboard results).
-- `Esc`: exits contextual action mode if active, or closes the panel.
-- `Up` / `Down`: moves the selection (and updates the media preview pane).
-- `Tab` or `Ctrl+Enter`: opens **contextual actions** for the selected file, folder, app, web/history link, or plugin result (type to filter actions; `Esc` or `Alt+Left` returns).
-- `Alt+Left`: returns from contextual actions or goes back to the previous browser history page.
+- `Enter`: activates or opens the selected row (or copies the value for calculator, converter, emoji, snippet, and clipboard results).
+- `Shift+Enter`: copies and pastes directly into the previously focused window (Clipboard, Snippets, Emojis).
+- `Esc`: exits contextual action mode / buffer mode if active, or closes the panel.
+- `Up` / `Down` / `PageUp` / `PageDown` / `Ctrl+Home` / `Ctrl+End`: moves selection across the lazy-hydrated scrollable results list and updates the universal side preview pane.
+- `Tab` or `Ctrl+Enter`: opens **contextual actions** for the selected file, folder, app, window, clipboard item, process, quicklink, snippet, AI answer, web/history link, or plugin result.
+- `Alt+Up` / `Alt+Down` / `Alt+BackSpace`: add/remove file in **File Buffer**, open batch buffer actions (ZIP, copy, trash, drag all together), or clear buffer.
+- `Alt+Left`: returns from contextual actions/buffer or goes back to the previous browser history page.
 - `F5`: retries the current browser history search.
-- Drag and drop: file results can be dragged directly (`text/uri-list`) onto the desktop or other applications.
+- Drag and drop: file results (or all staged files in the **File Buffer**) can be dragged directly (`text/uri-list`) onto the desktop or other applications.
 
 ## Files, Preview, and Tags
 
 Spotlight runs an incremental SQLite + FTS5 indexer in the background (`$XDG_DATA_HOME/spotlight/index.db`, defaulting to `~/.local/share/spotlight/index.db`) at low CPU and I/O priority (`nice` + idle `ioprio`), keeping the index updated via `gio::FileMonitor` directory watches.
 
 - **Smart ranking**: combines filename/path matches, FTS5 full-text snippet matches (up to 32 KiB for text/code/config files), file modification time, `~/.local/share/recently-used.xbel`, priority user folders, and Spotlight open frequency.
-- **Media preview pane**: selecting an image (including animated GIFs up to 12 MB) or video expands a side preview pane showing the image or a silent, looping video preview (via `ffmpeg` at 20 fps) alongside resolution and file size.
+- **Universal preview pane**: selecting a result expands a side preview pane for images, animated GIFs (up to 2 MiB and 800×800 px), silent looping videos (via `ffmpeg` at 20 fps), PDF page 1 (via `pdftoppm`), line-numbered text/code files (up to 8 KiB / 45 lines), folder listings, live color swatches, clipboard items, calculator outputs, decoded JWT payloads, script command output, and streaming Quick AI responses.
 - **Contextual file actions (`Tab` / `Ctrl+Enter`)**: Open, Terminal here, Copy path, Reveal in folder, Duplicate, Move to Trash, Open with `<app>` (detected MIME handlers plus VS Code/VSCodium if installed), and `tag <name>` to attach `#name` tags searchable via `#`.
 
 ## Quick Actions & System Commands (`>`)
 
 Type `>` to browse and filter built-in desktop actions or run shell commands:
 
-- **Desktop & hardware**: Open Terminal, Dark mode / Light mode, Wi-Fi on / off (`nmcli`), Mute toggle and `volume <0-150>%` (`wpctl` / `pactl`), Lock screen, Sleep now, and scheduled suspend (`sleep em <1-1440> min` / `suspender em <N> min`).
+- **Desktop & hardware**: Open Terminal, Dark mode / Light mode, Wi-Fi on / off (`nmcli`), Mute toggle and `volume <0-150>%` (`wpctl` / `pactl`), Lock screen, Sleep now, and scheduled suspend (`sleep in <1-1440> min` / `sleep em <N> min`).
 - **Spotlight maintenance**: Clipboard history (`clipboard:list`), Clear clipboard history, Reindex files now, and Refresh currency exchange rates.
 - **Ad-hoc shell execution**: any typed command in `>` offers options to run it in the default terminal or in the background (`sh -c`).
 
@@ -72,15 +80,60 @@ Type `>` to browse and filter built-in desktop actions or run shell commands:
 - **Math**: `+`, `-`, `*`, `/`, `%`, `^`, parentheses, `×`, `÷`, `,` decimal separator, percentages (`15% de 200` / `15% of 200`), constants (`pi`, `e`), and functions (`sqrt`, `abs`, `sin`, `cos`, `tan`, `ln`, `log`, `round`, `floor`, `ceil`).
 - **Session variables**: assign with `name = expr` (up to 24 alphanumeric/underscore characters) and reuse in later calculations. Copying or assigning a result also updates `ans`.
 - **Units**: temperature (`c`, `f`, `k`), length (`mm`, `cm`, `m`, `km`, `in`, `ft`, `yd`, `mi`), mass (`g`, `kg`, `oz`, `lb`), data (`kb`, `mb`, `gb`, `tb`), time (`ms`, `s`, `min`, `h`, `d`, `sem`/`wk`), speed (`m/s`, `km/h`, `mph`), volume (`ml`, `l`, `gal`), and area (`m2`/`m²`, `km2`/`km²`, `ha`, `ft2`/`ft²`).
-- **Currencies**: built-in offline fallback rates for `usd`, `brl`, `eur`, `gbp`, `jpy`, `cad`, `aud`, `chf`, `ars`, `mxn`, and `btc` (with aliases like `dolar`, `real`, `euro`, `$`, `r$`, `€`, `£`). Run `> Atualizar cotações de moedas` to fetch live rates via `curl` and cache them in `$XDG_DATA_HOME/spotlight/rates.json`.
+- **Currencies**: built-in offline fallback rates for `usd`, `brl`, `eur`, `gbp`, `jpy`, `cad`, `aud`, `chf`, `ars`, `mxn`, and `btc` (with aliases like `$`, `r$`, `us$`, `€`, `£`, `dolar`, `real`, `euro`). Run `> Refresh Currency Rates` (`> Atualizar cotações de moedas`) to fetch live rates via `curl` and cache them in `$XDG_DATA_HOME/spotlight/rates.json`.
 
 ## Clipboard History
 
-While Spotlight is running, it keeps an in-memory circular history of the last 50 copied text items (up to 64 KiB each, deduplicated).
+Spotlight maintains a persistent private SQLite vault (`0700` directory, `0600` database and cached images under `$XDG_STATE_HOME/spotlight/clipboard.db` and `$XDG_STATE_HOME/spotlight/clipboard-media`) storing up to 100 copied text/color items (up to 64 KiB each, deduplicated) and up to 25 images, with pinning (`Tab` → Pin) and automatic exclusion of password managers / secret MIME types (`x-kde-passwordManagerHint`). When disk persistence is disabled, copied images stay strictly in a private ephemeral runtime directory (`$XDG_RUNTIME_DIR`) wiped on exit. On Wayland, Spotlight also tracks clipboard changes via `wl-paste --watch` when available.
 
-- Search copied items with `clipboard <filter>`, `clip <filter>`, or `> Histórico do Clipboard`.
-- Press `Enter` to copy the selected item back to the clipboard.
-- Clear the in-memory history anytime with `> Limpar histórico do Clipboard`.
+- Search copied items with `clipboard <filter>`, `clip <filter>`, or `> Clipboard History`.
+- Press `Enter` to copy the selected item back to the clipboard, or `Shift+Enter` to paste directly into the previous window.
+- Toggle disk persistence anytime in the Settings popover (`Persist Clipboard history to disk (0600)`), or clear all items with `> Clear Clipboard History`.
+
+## Window Switcher & Tiling (`w `)
+
+Spotlight lists, focuses, closes, and quick-tiles (left, right, maximize, center) open windows asynchronously across Linux desktop backends:
+
+- **KDE Plasma 5/6**: zero-install KWin D-Bus scripting.
+- **GNOME Wayland**: uses the embedded companion extension `spotlight-windows@mmlo.dev`. Run `> Install GNOME Window Integration` to install it into `~/.local/share/gnome-shell/extensions/spotlight-windows@mmlo.dev` and enable it via GSettings / `gnome-extensions` (requires one logout/login to activate on Wayland).
+- **Hyprland, Sway/i3, Niri**: native compositor IPC.
+- **wlroots (Labwc, Wayfire, River)**: via `wlrctl` when installed.
+- **X11 / XWayland**: via `xprop` / `xdotool` (plus `wmctrl` to clear maximized state before tiling), with AT-SPI2 fallback.
+
+## Quick AI (`?`)
+
+Type `?<prompt>` (supports `{clipboard}`) to stream answers directly in the side preview pane. Configure a backend via environment variables or `~/.config/spotlight/ai.env` (private `0600` file):
+
+- **Supported variables**: `GEMINI_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY`, `SPOTLIGHT_AI_MODEL`, `OLLAMA_HOST`, and `SPOTLIGHT_OLLAMA_MODEL`.
+- **Priority order & defaults**: `Gemini` (`gemini-2.5-flash`) → `OpenAI` (`gpt-4o-mini`) → `Anthropic` (`claude-3-5-haiku-latest`) → local `Ollama` (auto-probes `127.0.0.1:11434/api/tags` when `OLLAMA_HOST` or default endpoint is reachable).
+- **Security**: credentials and prompts are passed to `curl -K -` over stdin (never in process `argv` / `/proc/<pid>/cmdline`). Custom `OPENAI_BASE_URL` values accept `https://` everywhere and allow cleartext `http://` only on loopback hosts; non-loopback `http://` endpoints fail closed.
+
+## Inline DevTools
+
+Built-in developer utilities work directly in normal search and `>` command mode:
+
+- **Colors**: `#hex`, `rgb(...)`, and `hsl(...)` with a live color swatch preview.
+- **Timestamps**: Unix timestamps (seconds/ms) decode to local/UTC dates; `timestamp`, `epoch`, or `unixtime` shows the current epoch.
+- **UUIDs**: `uuid`, `uuid4`, and `uuid7` generate random v4 or time-ordered v7 UUIDs.
+- **JWT**: paste a JWT to inspect decoded header and payload JSON in the preview pane.
+- **Encoding**: `b64 <text>`, `b64d <base64>`, `urlenc <text>`, and `urldec <text>`.
+- **Ports & processes**: `port <N>`, `> port <N>`, or `> kill <name>` lists matching listeners/processes and lets you terminate them.
+
+## Quicklinks & Dynamic Snippets (`;`)
+
+- **Quicklinks**: type `<key> <query>` (or `<key>: <query>`) to expand parameterized `http://`/`https://` URL templates. Built-in keys: `gh`, `yt`, `crates`, `npm`, `wiki`, `maps`, and `trad`. Manage custom entries in `~/.config/spotlight/quicklinks.json` or via `> quicklink add <key> <url>`.
+- **Dynamic Snippets**: type `;` to search and expand templates stored in `~/.config/spotlight/snippets.json` (plus locale defaults) or created via `> snippet add <key> <template>`.
+- **Template tokens**: Quicklinks expand `{query}`, `{raw}`, `{1}`, `{2}`, and `{clipboard}` (URL-encoded); Snippets expand `{date}`, `{time}`, `{iso}`, `{datetime}`, `{uuid}`, and `{clipboard}` in a single pass so literal tokens inside clipboard data are never re-expanded.
+
+## Drop-in Script Commands
+
+Spotlight scans executable scripts carrying `# @spotlight.*` or `# @raycast.*` headers (also supporting `//` and `--` comments) from:
+
+- `~/.local/share/spotlight/scripts`
+- `~/.config/spotlight/scripts`
+- `$XDG_DATA_DIRS/spotlight/scripts`
+
+Supported header fields: `title`, `description`, `packageName`, `icon`, `mode` (`silent`, `compact`, `fullOutput`), and `argument1` (JSON with `placeholder`). Execution enforces a 10s timeout and a 64 KiB output cap. Run `> Create Sample Script Command` to generate a ready-to-use `system-status.sh` example.
 
 ## Plugins & Integrations
 
@@ -94,26 +147,28 @@ While Spotlight is running, it keeps an in-memory circular history of the last 5
 
 Click the gear icon in the search bar to configure preferences (stored in `$XDG_CONFIG_HOME/spotlight/preferences.ini`, defaulting to `~/.config/spotlight/preferences.ini`):
 
-- **Buscar no histórico do navegador**: turn browser history search on or off.
-- **Mostrar apps recentes**: turn recent app tracking on or off (turning off clears Spotlight's own fallback list).
-- **Spotlight Lite (economia máxima de CPU/RAM)**: disables the background SQLite/FTS5 indexer, directory/plugin file monitors, VS Code recents, GNOME Search Providers, and native D-Bus plugins, using only a shallow bounded home scan (depth 2, max 2,000 entries).
+- **Search browser history and bookmarks**: turn browser history and bookmarks search on or off.
+- **Show recent apps and query learning**: turn recent app tracking and frecency learning on or off (turning off clears Spotlight's local recents and frecency database).
+- **Persist Clipboard history to disk (0600)**: toggle persistent SQLite clipboard storage (`$XDG_STATE_HOME/spotlight/clipboard.db`) on or off; turning off purges disk data immediately.
+- **Spotlight Lite (maximum CPU/RAM savings)**: disables the background SQLite/FTS5 indexer, directory/plugin/script monitors, persistent clipboard disk writes, VS Code recents, GNOME Search Providers, and native D-Bus plugins, using only a shallow bounded home scan (depth 2, max 2,000 entries).
 - **Plugin toggles**: enable or disable each discovered native D-Bus plugin individually.
 
-## Web & Browser History
+## Web, Browser History & Bookmarks (Zero Extensions)
 
-For a domain such as `x.com`, the first row opens the address in the system's default browser. The other rows merge visits from detected supported browsers, newest first. Each visit displays the originating browser's icon and name and opens in that browser. The same URL can appear once per browser. Spotlight reads one normal profile per browser and shows up to 120 matches per browser per query. If more results are available, the last row is **Ver mais**, leaving room for six links on that page. `Alt+Left` returns to the previous page. Each result shows when it was last visited in the computer's local time. Visits in the past 24 hours also display how long ago they happened.
+Spotlight reads browsing history and bookmarks **directly from local browser profiles with no browser extension required** — across Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Thorium, Ungoogled Chromium, Firefox, Zen Browser, LibreWolf, and Waterfox (native, Flatpak, and Snap packages).
 
-History is on by default. The direct reader uses the normal profile of the default browser, does not copy or upload the history, and never forces access to a locked database. Firefox is included even when it is not the default and uses the direct reader without an extension. A locked history does not erase results from other browsers. Its history can be busy while Firefox is running; Firefox 162 returned a SQLite lock in the test VM and worked after closing. If this happens, close the browser and press `F5`. The Chromium extension does not work in Firefox. If the browser or profile cannot be determined, the address can still be opened as usual.
+- **All mode (normal search)**: typing any domain/URL (`x.com`, `https://example.com/a`) shows `Open <target>` followed by matching visits and bookmarks; typing any search phrase (`>= 2` characters, e.g. `youtube`, `github`, `rust book`) also surfaces matching browser history and bookmarks alongside apps and files — no `.com` or prefix required.
+- **Dedicated Browser mode (`b <query>`, `hist <query>`, `bookmarks`, `favoritos`)**: filters exclusively to browser page titles, URLs, and bookmarks across all detected browsers (diacritic-insensitive) with pagination. Each hit displays the originating browser's icon and name, relative/exact local visit time, and opens directly in that browser.
+- **Works while browsers are open**: Spotlight first tries a fast zero-copy read-only SQLite open (`PRAGMA query_only = ON`). When a running browser holds an exclusive SQLite lock (`PRAGMA locking_mode = EXCLUSIVE` on Chromium or WAL/journal locks on Firefox), Spotlight transparently copies the database and sidecars into a session-scoped private RAM directory (`$XDG_RUNTIME_DIR/spotlight-browser`, `0700`/`0600`) reused while typing and immediately wiped when the Spotlight panel closes — never modifying or blocking the browser and retaining zero browsing data.
+- **Privacy & profile safety**: reads only one unambiguous normal profile per browser (refusing Guest/System profiles and ambiguous multi-profile directories), never copies history permanently, and can be toggled off anytime in Spotlight Settings. Up to 120 matches per browser per query are returned with pagination (**See more** / `Alt+Left` / `F5` retry).
 
-### History while Chromium is open
+## Translations & Languages
 
-The Chrome/Chromium family may hold the history database exclusively while running. Use the optional [Spotlight Histórico extension](browser-extension/README.md) and its per-user native bridge to search through the browser instead:
+Spotlight defaults to **English (`en`)** and automatically matches your system locale (`LC_ALL`, `LC_MESSAGES`, `LANGUAGE`, or `LANG`). All UI strings, built-in commands, emoji keywords, unit connectors, and default snippets are loaded from JSON locale packs (`locales/en.json`, `locales/pt-BR.json`) with zero hardcoded user-facing strings.
 
-1. For development, open the browser extensions page, enable Developer mode, and load the unpacked `browser-extension/` directory. Copy the extension ID that the browser displays. There is no store listing yet.
-2. Register the bridge in the installed Spotlight binary, using the actual ID and the default browser's native package name: `spotlight --register-history-extension google-chrome <id-da-extensao>`. Also accepted: `chromium`, `brave`, `microsoft-edge`, `vivaldi`, `opera`, `google-chrome-beta` and `google-chrome-unstable`. Browser support can differ by version. Flatpak and Snap native messaging are not supported by this bridge.
-3. In the default browser's intended normal profile, open the extension and click **Conectar este perfil**, then approve history permission. Connect only one profile per browser. If more than one connects, Spotlight refuses instead of guessing. Type a domain in Spotlight, or press `F5` to retry the current search.
-
-The extension is only a local query provider: no port on the network, no access to cookies or page content, no saved copy of browsing history, and no collection or telemetry. The browser's history permission can technically allow edits, but the extension only calls the search method. Turn the feature off in Spotlight to stop requests, or disconnect in the extension to revoke the permission. To remove the native registration, delete its manifest and the `spotlight-history-host-…` symlink in that browser's user-level `NativeMessagingHosts` directory. After upload, use the Chrome Web Store's actual extension ID in the bridge registration; don't hard-code a temporary development ID into a release.
+- **Force a language for testing**: `SPOTLIGHT_LANG=en spotlight` or `SPOTLIGHT_LANG=pt-BR spotlight`.
+- **Add or customize a language without recompiling**: drop a `<lang>.json` file in `~/.config/spotlight/locales/` (or `/usr/share/spotlight/locales/`). Missing keys automatically fall back to English (`en.json`).
+- **Contribute a translation**: see [docs/translations.md](docs/translations.md) for the schema and PR checklist.
 
 ## Download
 
@@ -123,22 +178,25 @@ The latest release is <https://github.com/mmlo/spotlight/releases/latest>. GitHu
 curl -fsSL https://raw.githubusercontent.com/mmlo/spotlight/main/install.sh | sudo bash
 ```
 
-The script reads `/etc/os-release`, downloads the matching package from the newest version release, and installs it. Packages are built for x86_64. `debian/`, `fedora/spotlight.spec`, and `arch/PKGBUILD` are the package definitions Actions uses.
+The script reads `/etc/os-release`, downloads the matching package from the newest version release, and installs it. It enforces HTTPS-only downloads, verifies `SHA256SUMS` / GitHub release SHA-256 digests before installing, and supports optional GPG signature verification when `SPOTLIGHT_GPG_KEYRING` (or `/usr/share/keyrings/spotlight-archive-keyring.gpg`) or `SPOTLIGHT_GPG_FINGERPRINT` is set. Packages are built for x86_64. `debian/`, `fedora/spotlight.spec`, and `arch/PKGBUILD` are the package definitions Actions uses.
 
 ## Build
 
-GTK 3 (and `gdk-pixbuf`) development files are required, along with a Rust toolchain. Optional runtime utilities used by specific features: `ffmpeg` (video preview), `curl` (live currency rates), `nmcli` (Wi-Fi toggles), and `wpctl` or `pactl` (volume/mute controls).
+GTK 3 (and `gdk-pixbuf`) development files are required, along with a Rust toolchain. Optional runtime utilities used by specific features: `ffmpeg` (video preview), `pdftoppm` (`poppler-utils`, PDF page 1 preview), `curl` (live currency rates and Quick AI), `nmcli` (Wi-Fi toggles), `wpctl` or `pactl` (volume/mute controls), `wl-paste` / `wtype` / `ydotool` (Wayland clipboard watch and direct paste), `wlrctl` (wlroots window switching/tiling), and `xdotool` / `wmctrl` (X11 direct paste and window management/tiling).
 
 ```sh
 cargo build --release
 install -Dm755 target/release/spotlight ~/.local/bin/spotlight
 install -Dm755 target/release/spotlight-shell-plugin ~/.local/bin/spotlight-shell-plugin
-install -Dm644 data/spotlight.desktop ~/.local/share/applications/spotlight.desktop
+install -Dm644 data/org.spotlight.shell.json ~/.local/share/spotlight/plugins/org.spotlight.shell.json
+install -Dm644 locales/en.json ~/.local/share/spotlight/locales/en.json
+install -Dm644 locales/pt-BR.json ~/.local/share/spotlight/locales/pt-BR.json
+install -Dm644 data/spotlight.desktop ~/.local/share/applications/dev.mmlo.Spotlight.desktop
 install -Dm644 data/spotlight.svg ~/.local/share/icons/hicolor/scalable/apps/spotlight.svg
 update-desktop-database ~/.local/share/applications
 ```
 
-Run `cargo test --locked` for unit and integration tests (including D-Bus plugin tests), `node --test browser-extension/tests/*.test.mjs` for browser extension unit tests, or `tests/ui-smoke.sh` for the GTK smoke test with synthetic data (requires Python 3, Xvfb, `dbus-run-session`, and the GNOME desktop GSettings schemas). The browser integration checks use throwaway profiles in the test VM: `tests/chromium-smoke.mjs` (Chrome for Testing with a test-only pre-granted permission) and `tests/firefox-smoke.py`. The Web Store permission prompt is not automated by that smoke test.
+Run `cargo test --locked` for unit and integration tests (including D-Bus plugin and lock-free Chromium/Firefox browser history tests) or `tests/ui-smoke.sh` for the GTK smoke test with synthetic data (requires Python 3, Xvfb, `dbus-run-session`, and the GNOME desktop GSettings schemas). Optional live Firefox integration checks can be run in an isolated VM via `tests/firefox-smoke.py`.
 
 ## Shortcut
 

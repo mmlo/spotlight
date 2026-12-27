@@ -1,0 +1,14 @@
+{
+  "id": "org.spotlight.shell",
+  "name": "Shell",
+  "exec": "spotlight-shell-plugin",
+  "dbus_name": "org.spotlight.Shell",
+  "object_path": "/org/spotlight/Shell",
+  "categories": ["commands", "terminal"],
+  "min_query_length": 1,
+  "priority": 60,
+  "timeout_ms": 200,
+  "max_results": 8,
+  "enabled": true,
+  "autostart": true
+}

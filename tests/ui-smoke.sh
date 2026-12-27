@@ -83,11 +83,23 @@ with sqlite3.connect(sys.argv[1]) as db:
 PY
 # Resolve the test binary from Cargo's output without touching Cargo's normal HOME
 # after switching to the fixture (which intentionally has no Rust toolchain).
-binary=$(cargo test --locked --bin spotlight --no-run --message-format=json |
-  python3 -c 'import json,sys; print(next(x["executable"] for x in map(json.loads, sys.stdin) if x.get("executable") and x["target"]["name"] == "spotlight"))')
-env HOME="$sandbox" SPOTLIGHT_TEST_HOME="$sandbox" XDG_CONFIG_HOME="$sandbox/config" \
-    XDG_DATA_HOME="$sandbox/data" XDG_STATE_HOME="$sandbox/state" XDG_CACHE_HOME="$sandbox/cache" \
-    XDG_CONFIG_DIRS="$sandbox/config" XDG_DATA_DIRS="$sandbox/data:/usr/share" GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas \
-    XDG_RUNTIME_DIR="$sandbox/runtime" GIO_USE_VFS=local GTK_USE_PORTAL=0 GDK_BACKEND=x11 \
-    XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory CHROME_CONFIG_HOME="$sandbox/config" \
-    timeout 40s xvfb-run -a dbus-run-session -- "$binary" --ignored --exact ui_tests::browser_history_and_app_recents_through_panel
+if [ -n "${SPOTLIGHT_TEST_BIN:-}" ]; then
+  binary="$SPOTLIGHT_TEST_BIN"
+else
+  binary=$(cargo test --locked --bin spotlight --no-run --message-format=json |
+    python3 -c 'import json,sys; print(next(x["executable"] for x in map(json.loads, sys.stdin) if x.get("executable") and x["target"]["name"] == "spotlight"))')
+fi
+for test_name in \
+  ui_tests::browser_history_and_app_recents_through_panel \
+  ui_tests::image_and_silent_video_preview_and_modes_work \
+  ui_tests::scrollable_results_lazy_hydration_and_navigation \
+  ui_tests::universal_preview_buffer_emoji_devtools_and_live_theme
+do
+  rm -f "$sandbox/config/spotlight/preferences.ini"
+  env HOME="$sandbox" SPOTLIGHT_TEST_HOME="$sandbox" SPOTLIGHT_LANG=pt-BR XDG_CONFIG_HOME="$sandbox/config" \
+      XDG_DATA_HOME="$sandbox/data" XDG_STATE_HOME="$sandbox/state" XDG_CACHE_HOME="$sandbox/cache" \
+      XDG_CONFIG_DIRS="$sandbox/config" XDG_DATA_DIRS="$sandbox/data:/usr/share" GSETTINGS_SCHEMA_DIR=/usr/share/glib-2.0/schemas \
+      XDG_RUNTIME_DIR="$sandbox/runtime" GIO_USE_VFS=local GTK_USE_PORTAL=0 GDK_BACKEND=x11 NO_AT_BRIDGE=1 \
+      XDG_CURRENT_DESKTOP=GNOME GSETTINGS_BACKEND=memory CHROME_CONFIG_HOME="$sandbox/config" \
+      timeout 40s xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- "$binary" --ignored --exact "$test_name"
+done

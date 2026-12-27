@@ -1,9 +1,11 @@
 //! Local recent apps: GNOME's last-focus data, or Spotlight launches as a fallback.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, CStr};
-use std::fs::{self, File};
-use std::io::{self, Read};
+use std::fs;
+use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -23,9 +25,12 @@ pub(crate) struct Recents {
     local_ids: Vec<String>,
 }
 
+type XbelCache = Option<((i64, i64), Vec<String>)>;
+
 struct GnomeSource {
     privacy: gio::Settings,
     path: PathBuf,
+    cache: RefCell<XbelCache>,
 }
 
 impl GnomeSource {
@@ -43,14 +48,25 @@ impl GnomeSource {
         Some(Self {
             privacy: gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None),
             path: glib::user_data_dir().join("gnome-shell/application_state"),
+            cache: RefCell::new(None),
         })
     }
 
     fn recent_ids(&self) -> Vec<String> {
         if !self.privacy.boolean(PRIVACY_KEY) {
+            self.cache.borrow_mut().take();
             return Vec::new();
         }
-        read_bounded(&self.path, MAX_GNOME_BYTES)
+        let stamp = fs::symlink_metadata(&self.path)
+            .ok()
+            .filter(|m| m.file_type().is_file())
+            .map(|m| (m.mtime(), m.mtime_nsec()));
+        if let (Some(st), Some((cached_st, cached_ids))) = (stamp, self.cache.borrow().as_ref()) {
+            if *cached_st == st {
+                return cached_ids.clone();
+            }
+        }
+        let ids: Vec<String> = read_bounded(&self.path, MAX_GNOME_BYTES)
             .map(|raw| {
                 parse_gnome_usage(&raw)
                     .into_iter()
@@ -58,7 +74,11 @@ impl GnomeSource {
                     .take(MAX_RECENTS)
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some(st) = stamp {
+            *self.cache.borrow_mut() = Some((st, ids.clone()));
+        }
+        ids
     }
 }
 
@@ -127,7 +147,7 @@ impl Recents {
         self.local_ids.insert(0, id.to_owned());
         self.local_ids.truncate(MAX_RECENTS);
         if let Some(dir) = self.local_path.parent() {
-            fs::create_dir_all(dir)?;
+            spotlight::indexer::ensure_private_dir(dir)?;
         }
         let data = self.local_ids.join("\n");
         glib::file_set_contents_full(
@@ -149,13 +169,13 @@ impl Recents {
         }
     }
 
-    pub(crate) fn label(&self) -> Option<&'static str> {
+    pub(crate) fn label(&self) -> Option<String> {
         if self.ids().is_empty() {
             None
         } else if self.gnome_ids.is_empty() {
-            Some("Recentes no Spotlight")
+            Some(spotlight::i18n::tr("recents.spotlight"))
         } else {
-            Some("Recentes no GNOME")
+            Some(spotlight::i18n::tr("recents.gnome"))
         }
     }
 }
@@ -170,24 +190,8 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn read_bounded(path: &Path, max_bytes: u64) -> io::Result<String> {
-    let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_file() || metadata.len() > max_bytes {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "not a regular recents file",
-        ));
-    }
-    let mut text = String::new();
-    File::open(path)?
-        .take(max_bytes + 1)
-        .read_to_string(&mut text)?;
-    if text.len() as u64 > max_bytes {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "recents file too large",
-        ));
-    }
-    Ok(text)
+    let bytes = spotlight::indexer::read_regular_file_bounded(path, max_bytes)?;
+    String::from_utf8(bytes).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "non-utf8 recents"))
 }
 
 fn parse_local(raw: &str) -> Vec<String> {
@@ -297,6 +301,7 @@ mod tests {
     #[test]
     fn local_fallback_is_ordered_private_and_purged_when_disabled() {
         use std::os::unix::fs::PermissionsExt;
+        spotlight::i18n::set_locale_override(Some("pt-BR"));
         let dir = glib::tmp_dir().join(format!("spotlight-recents-{}", glib::uuid_string_random()));
         let path = dir.join("recent-apps");
         let mut recents = Recents::from_sources(true, path.clone(), None);
@@ -304,7 +309,10 @@ mod tests {
         recents.record_launch("beta.desktop").unwrap();
         recents.record_launch("alpha.desktop").unwrap();
         assert_eq!(recents.ids(), ["alpha.desktop", "beta.desktop"]);
-        assert_eq!(recents.label(), Some("Recentes no Spotlight"));
+        assert_eq!(recents.label().as_deref(), Some("Recentes no Spotlight"));
+        spotlight::i18n::set_locale_override(Some("en"));
+        assert_eq!(recents.label().as_deref(), Some("Recent in Spotlight"));
+        spotlight::i18n::reload_from_env();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600

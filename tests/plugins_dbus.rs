@@ -279,6 +279,23 @@ fn native_plugin_dbus_search_timeout_backoff_and_activate() {
     assert!(registry.is_empty());
 }
 
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct TempDirGuard(std::path::PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn shell_plugin_binary_serves_toml_commands_over_dbus() {
     let Some(bus) = PrivateBus::start() else {
@@ -289,7 +306,8 @@ fn shell_plugin_binary_serves_toml_commands_over_dbus() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let tmp = std::env::temp_dir().join(format!("spotlight-shell-e2e-{nanos}"));
+    let tmp_guard = TempDirGuard(std::env::temp_dir().join(format!("spotlight-shell-e2e-{nanos}")));
+    let tmp = &tmp_guard.0;
     let commands_dir = tmp.join("spotlight/commands");
     std::fs::create_dir_all(&commands_dir).unwrap();
     std::fs::write(
@@ -303,15 +321,17 @@ fn shell_plugin_binary_serves_toml_commands_over_dbus() {
     )
     .unwrap();
 
-    let mut plugin_proc = Command::new(env!("CARGO_BIN_EXE_spotlight-shell-plugin"))
-        .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
-        .env("HOME", &tmp)
-        .env("XDG_DATA_HOME", &tmp)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn spotlight-shell-plugin");
+    let _plugin_proc = ChildGuard(
+        Command::new(env!("CARGO_BIN_EXE_spotlight-shell-plugin"))
+            .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+            .env("HOME", tmp)
+            .env("XDG_DATA_HOME", tmp)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn spotlight-shell-plugin"),
+    );
 
     let client_conn = Builder::address(bus.address.as_str())
         .unwrap()
@@ -392,8 +412,4 @@ fn shell_plugin_binary_serves_toml_commands_over_dbus() {
         1,
     );
     assert!(suppressed.is_empty());
-
-    let _ = plugin_proc.kill();
-    let _ = plugin_proc.wait();
-    let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -6,8 +6,10 @@ use crate::files::{
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::Read;
+use std::ffi::OsString;
+use std::fs::{self, DirBuilder, OpenOptions};
+use std::io::{self, Read};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -64,22 +66,195 @@ pub fn default_db_path() -> PathBuf {
         .unwrap_or_else(|| {
             std::env::var_os("HOME")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/tmp"))
-                .join(".local/share")
+                .filter(|p| p.is_absolute())
+                .map(|h| h.join(".local/share"))
+                .unwrap_or_else(|| {
+                    let uid = unsafe { libc::geteuid() };
+                    std::env::temp_dir().join(format!("spotlight-{uid}"))
+                })
         });
     data.join("spotlight/index.db")
 }
 
-pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+/// Returns true if `path` or any ancestor component (relative to `home` when provided)
+/// matches `skipped_dir_or_file` (e.g. `.ssh`, `.config`, `.git`, `node_modules`, `target`).
+pub fn has_skipped_ancestor(path: &Path, home: Option<&Path>) -> bool {
+    let rel = home
+        .and_then(|h| path.strip_prefix(h).ok())
+        .unwrap_or(path);
+    for comp in rel.components() {
+        if let std::path::Component::Normal(name) = comp {
+            if skipped_dir_or_file(&name.to_string_lossy()) {
+                return true;
+            }
+        }
     }
+    false
+}
+
+fn verify_and_chmod_private_dir_fd(path: &Path, euid: u32) -> io::Result<()> {
+    let dir_fd = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(path)?;
+    let meta = dir_fd.metadata()?;
+    if !meta.is_dir() || meta.uid() != euid {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "refusing unsafe or foreign directory",
+        ));
+    }
+    if meta.mode() & 0o077 != 0 {
+        dir_fd.set_permissions(fs::Permissions::from_mode(0o700))?;
+    }
+    let verified = dir_fd.metadata()?;
+    if !verified.is_dir() || verified.uid() != euid || (verified.mode() & 0o077) != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "directory failed 0700 ownership check",
+        ));
+    }
+    Ok(())
+}
+
+/// Harden permissions on an existing private regular file using an `O_NOFOLLOW | O_NONBLOCK`
+/// file descriptor (`fchmod`) so symlinks and FIFOs are never followed or blocked on.
+pub fn harden_private_file_permissions(path: &Path) -> io::Result<()> {
+    let euid = unsafe { libc::geteuid() };
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.uid() != euid {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "refusing unsafe or foreign file",
+        ));
+    }
+    if meta.mode() & 0o077 != 0 {
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+/// Create a private `0700` directory safely without ever following symlinks during `chmod`.
+/// When creating under `/tmp`, validates every ancestor below `/tmp` as `0700` owned by EUID
+/// to defeat parent-directory squatting (`/tmp/spotlight-<uid>`).
+pub fn ensure_private_dir(path: &Path) -> io::Result<()> {
+    let euid = unsafe { libc::geteuid() };
+    let tmp_root = std::env::temp_dir();
+    if let Ok(rel) = path.strip_prefix(&tmp_root) {
+        let mut cur = tmp_root;
+        for comp in rel.components() {
+            if let std::path::Component::Normal(name) = comp {
+                cur.push(name);
+                if let Err(err) = DirBuilder::new().mode(0o700).create(&cur) {
+                    if err.kind() != io::ErrorKind::AlreadyExists {
+                        return Err(err);
+                    }
+                }
+                verify_and_chmod_private_dir_fd(&cur, euid)?;
+            }
+        }
+        return verify_and_chmod_private_dir_fd(path, euid);
+    }
+
+    if let Err(err) = DirBuilder::new().recursive(true).mode(0o700).create(path) {
+        if err.kind() != io::ErrorKind::AlreadyExists {
+            return Err(err);
+        }
+    }
+    verify_and_chmod_private_dir_fd(path, euid)
+}
+
+/// Read a bounded regular file safely with `O_NOFOLLOW | O_NONBLOCK` so symlinks,
+/// FIFOs, sockets, and oversized files can never block or exhaust memory.
+pub fn read_regular_file_bounded(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not a regular file",
+        ));
+    }
+    if meta.len() > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file exceeds size limit",
+        ));
+    }
+    let mut buf = Vec::with_capacity((meta.len() as usize).min(64 * 1024));
+    (&mut file).take(max_bytes + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file grew past size limit while reading",
+        ));
+    }
+    Ok(buf)
+}
+
+pub fn sqlite_sidecar_paths(path: &Path) -> [PathBuf; 2] {
+    let mut wal = OsString::from(path.as_os_str());
+    wal.push("-wal");
+    let mut shm = OsString::from(path.as_os_str());
+    shm.push("-shm");
+    [PathBuf::from(wal), PathBuf::from(shm)]
+}
+
+/// Ensure parent directory is `0700` (non-symlink, owned by EUID) and SQLite `.db`/`.db-wal`/`.db-shm`
+/// files are non-symlink `0600`.
+pub fn open_private_sqlite(path: &Path, busy_ms: u64) -> rusqlite::Result<Connection> {
+    let cantopen = || {
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+            Some("private sqlite path rejected".to_string()),
+        )
+    };
+    if let Some(parent) = path.parent() {
+        ensure_private_dir(parent).map_err(|_| cantopen())?;
+    }
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(cantopen());
+        }
+    }
+    for sidecar in sqlite_sidecar_paths(path) {
+        if let Ok(meta) = fs::symlink_metadata(&sidecar) {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Err(cantopen());
+            }
+        }
+    }
+    let created = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
+        .mode(0o600)
+        .open(path)
+        .map_err(|_| cantopen())?;
+    let _ = created.set_permissions(fs::Permissions::from_mode(0o600));
+    drop(created);
     let conn = Connection::open(path)?;
-    conn.busy_timeout(Duration::from_millis(500))?;
+    conn.busy_timeout(Duration::from_millis(busy_ms))?;
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+    let _ = harden_private_file_permissions(path);
+    for sidecar in sqlite_sidecar_paths(path) {
+        let _ = harden_private_file_permissions(&sidecar);
+    }
+    Ok(conn)
+}
+
+pub fn open_db(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = open_private_sqlite(path, 500)?;
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
-         PRAGMA temp_store = MEMORY;
+        "PRAGMA temp_store = MEMORY;
          CREATE TABLE IF NOT EXISTS files (
              path TEXT PRIMARY KEY,
              title TEXT NOT NULL,
@@ -143,23 +318,12 @@ pub fn read_recently_used_xbel(path: Option<&Path>) -> HashMap<String, RecentXbe
     let Some(target) = target else {
         return HashMap::new();
     };
-    let Ok(meta) = fs::symlink_metadata(&target) else {
+    let Ok(bytes) = read_regular_file_bounded(&target, MAX_XBEL_BYTES) else {
         return HashMap::new();
     };
-    if !meta.is_file() || meta.len() > MAX_XBEL_BYTES {
-        return HashMap::new();
-    }
-    let mut xml = String::new();
-    let Ok(mut file) = File::open(&target) else {
+    let Ok(xml) = String::from_utf8(bytes) else {
         return HashMap::new();
     };
-    if (&mut file)
-        .take(MAX_XBEL_BYTES + 1)
-        .read_to_string(&mut xml)
-        .is_err()
-    {
-        return HashMap::new();
-    }
     parse_xbel(&xml)
 }
 
@@ -206,10 +370,11 @@ fn extract_xml_attr(text: &str, attr: &str) -> Option<String> {
     let end = text[idx..].find('"')?;
     Some(
         text[idx..idx + end]
-            .replace("&amp;", "&")
             .replace("&quot;", "\"")
+            .replace("&apos;", "'")
             .replace("&lt;", "<")
-            .replace("&gt;", ">"),
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
     )
 }
 
@@ -332,13 +497,17 @@ pub fn upsert_path(
         remove_path(conn, path)?;
         return Ok(false);
     };
-    if meta.file_type().is_symlink() {
+    if !meta.file_type().is_file() && !meta.file_type().is_dir() {
+        remove_path(conn, path)?;
         return Ok(false);
     }
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return Ok(false);
     };
-    if skipped_dir_or_file(name) {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    if skipped_dir_or_file(name) || has_skipped_ancestor(path, home.as_deref()) {
         return Ok(false);
     }
     let path_str = path.to_string_lossy().into_owned();
@@ -346,11 +515,20 @@ pub fn upsert_path(
     let size = if is_dir { 0 } else { meta.len() };
     let mtime = mtime_unix(&meta);
 
-    let existing: Option<(i64, i32, i64, String)> = conn
+    let existing: Option<(i64, i64, i32, i32, i64, String)> = conn
         .query_row(
-            "SELECT mtime, open_count, last_opened, tags FROM files WHERE path = ?1",
+            "SELECT mtime, size, directory, open_count, last_opened, tags FROM files WHERE path = ?1",
             params![&path_str],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
         )
         .optional()?;
 
@@ -358,16 +536,17 @@ pub fn upsert_path(
     let recent = xbel.get(&path_str);
     let (open_count, last_opened, tags) = existing
         .as_ref()
-        .map(|(_, c, l, t)| (*c, *l, t.clone()))
+        .map(|(_, _, _, c, l, t)| (*c, *l, t.clone()))
         .unwrap_or_else(|| (0, 0, String::new()));
     let usage = compute_usage_score(&path_str, mtime, now, open_count, last_opened, recent, false);
     let recent_app = recent
         .and_then(|r| r.app_name.as_deref())
         .unwrap_or("");
 
-    // Skip expensive content/header re-read if mtime has not changed.
-    if let Some((old_mtime, _, _, _)) = existing {
-        if old_mtime == mtime {
+    // Skip expensive content/header re-read only when mtime, size, AND dir-flag are all unchanged
+    // (catches same-second create-empty -> write-content updates).
+    if let Some((old_mtime, old_size, old_dir, _, _, _)) = existing {
+        if old_mtime == mtime && old_size == size as i64 && old_dir == i32::from(is_dir) {
             conn.execute(
                 "UPDATE files SET usage_score = ?1, recent_app = ?2 WHERE path = ?3",
                 params![usage, recent_app, &path_str],
@@ -393,7 +572,7 @@ pub fn upsert_path(
     };
 
     let title = name.to_string();
-    let title_folded = title.to_lowercase();
+    let title_folded = crate::fold::fold_text(&title);
     conn.execute(
         "INSERT INTO files (path, title, title_folded, directory, size, mtime, media, width, height, usage_score, open_count, last_opened, tags, recent_app, content)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
@@ -498,10 +677,16 @@ fn row_to_indexed_file(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexedFile>
     let height: Option<i64> = row.get(8)?;
     let tags_raw: String = row.get(10)?;
     let recent_app_raw: String = row.get(11)?;
+    let title: String = row.get(1)?;
+    let title_folded: String = row.get(2)?;
     Ok(IndexedFile {
         path: row.get(0)?,
-        title: row.get(1)?,
-        title_folded: row.get(2)?,
+        title_folded: if title_folded.is_empty() && !title.is_empty() {
+            crate::fold::fold_text(&title)
+        } else {
+            title_folded
+        },
+        title,
         directory: row.get::<_, i32>(3)? != 0,
         size: row.get::<_, i64>(4)?.max(0) as u64,
         mtime: row.get(5)?,
@@ -510,7 +695,7 @@ fn row_to_indexed_file(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexedFile>
             (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as u32, h as u32)),
             _ => None,
         },
-        usage_score: row.get(9)?,
+        usage_score: row.get::<_, i64>(9)?.clamp(0, 1_000_000) as i32,
         tags: tags_raw.split_whitespace().map(str::to_string).collect(),
         recent_app: (!recent_app_raw.is_empty()).then_some(recent_app_raw),
     })
@@ -549,15 +734,9 @@ pub fn query_fts(conn: &Connection, query: &str, limit: usize) -> rusqlite::Resu
     }
 
     let tokens: Vec<String> = raw_terms
-        .split_whitespace()
-        .map(|w| {
-            let clean: String = w
-                .chars()
-                .filter(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
-                .collect();
-            clean
-        })
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
         .filter(|w| !w.is_empty())
+        .map(str::to_string)
         .collect();
     if tokens.is_empty() {
         return Ok(Vec::new());
@@ -610,13 +789,14 @@ pub fn incremental_crawl(
     let mut count = 0usize;
     let mut batch = Vec::with_capacity(256);
 
-    // Ensure recently-used files are indexed immediately with highest priority.
+    // Ensure recently-used files are indexed immediately with highest priority,
+    // excluding hidden/sensitive ancestors (e.g. ~/.ssh, ~/.config, .git, node_modules).
     for path_str in xbel.keys() {
         if cancel.load(Ordering::Relaxed) {
             return Ok(count);
         }
         let p = PathBuf::from(path_str);
-        if p.starts_with(home) && seen_paths.insert(p.clone()) {
+        if p.starts_with(home) && !has_skipped_ancestor(&p, Some(home)) && seen_paths.insert(p.clone()) {
             batch.push(p);
         }
     }
@@ -646,7 +826,7 @@ pub fn incremental_crawl(
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            if kind.is_symlink() {
+            if !kind.is_file() && !kind.is_dir() {
                 continue;
             }
             let path = entry.path();
@@ -668,15 +848,25 @@ pub fn incremental_crawl(
         count += flush_batch(conn, &mut batch, &xbel)?;
     }
 
-    // Prune stale entries that no longer exist on disk (bounded check).
+    // Prune stale entries that no longer exist as regular files/dirs on disk (cancellable).
     let stale: Vec<String> = {
-        let mut stmt = conn.prepare("SELECT path FROM files LIMIT ?1")?;
-        let rows = stmt
-            .query_map(params![cap as i64], |r| r.get::<_, String>(0))?
-            .flatten()
-            .filter(|p| !Path::new(p).exists())
-            .collect();
-        rows
+        let mut stmt = conn.prepare("SELECT path FROM files ORDER BY mtime ASC LIMIT ?1")?;
+        let mut rows = stmt.query(params![cap as i64])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(count);
+            }
+            let Ok(p) = row.get::<_, String>(0) else {
+                continue;
+            };
+            if !fs::symlink_metadata(&p)
+                .is_ok_and(|m| m.file_type().is_file() || m.file_type().is_dir())
+            {
+                out.push(p);
+            }
+        }
+        out
     };
     if !stale.is_empty() {
         let tx = conn.transaction()?;
@@ -789,6 +979,36 @@ mod tests {
         let hot = load_hot_cache(&conn, 10).unwrap();
         assert_eq!(hot[0].title, "architecture.md");
         assert!(hot[0].usage_score >= 100);
+
+        // Punctuated filenames like Cargo.toml must tokenize cleanly for FTS5.
+        let cargo = root.join("Documents/Cargo.toml");
+        fs::write(&cargo, "[package]\nname = \"demo\"\n").unwrap();
+        assert!(upsert_path(&conn, &cargo, &HashMap::new(), true).unwrap());
+        let cargo_hits = query_fts(&conn, "Cargo.toml", 10).unwrap();
+        assert_eq!(cargo_hits.len(), 1);
+        assert_eq!(cargo_hits[0].title, "Cargo.toml");
+
+        // Hidden/sensitive ancestors (e.g. .ssh, .git, node_modules) must never be indexed.
+        fs::create_dir_all(root.join(".ssh")).unwrap();
+        let ssh_key = root.join(".ssh/id_ed25519");
+        fs::write(&ssh_key, "PRIVATE KEY").unwrap();
+        assert!(has_skipped_ancestor(&ssh_key, Some(&root)));
+        assert!(!upsert_path(&conn, &ssh_key, &HashMap::new(), true).unwrap());
+
+        // Same-second empty->populated write must re-index FTS5 content even if mtime second is identical.
+        let live_doc = root.join("Documents/same_sec.txt");
+        fs::write(&live_doc, "").unwrap();
+        assert!(upsert_path(&conn, &live_doc, &HashMap::new(), true).unwrap());
+        assert!(query_fts(&conn, "FreshPayloadToken", 10).unwrap().is_empty());
+        fs::write(&live_doc, "FreshPayloadToken inside same second").unwrap();
+        assert!(upsert_path(&conn, &live_doc, &HashMap::new(), true).unwrap());
+        assert_eq!(query_fts(&conn, "FreshPayloadToken", 10).unwrap().len(), 1);
+
+        // Replacing an indexed regular file with a symlink must prune its stale FTS5 row.
+        fs::remove_file(&live_doc).unwrap();
+        std::os::unix::fs::symlink(&note, &live_doc).unwrap();
+        assert!(!upsert_path(&conn, &live_doc, &HashMap::new(), true).unwrap());
+        assert!(query_fts(&conn, "FreshPayloadToken", 10).unwrap().is_empty());
 
         let _ = fs::remove_dir_all(&root);
     }

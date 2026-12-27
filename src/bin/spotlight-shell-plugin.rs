@@ -2,11 +2,14 @@
 //! exposing user-defined shell commands from `$XDG_DATA_HOME/spotlight/commands/*.toml`
 //! as well as shell aliases parsed from `~/.bashrc` and `~/.zshrc`.
 
-use spotlight::actions;
+use spotlight::{actions, fold::fold_text, i18n};
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use zbus::blocking::Connection;
 use zbus::interface;
 use zbus::zvariant::OwnedValue;
@@ -14,6 +17,7 @@ use zbus::zvariant::OwnedValue;
 const BUS_NAME: &str = "org.spotlight.Shell";
 const OBJECT_PATH: &str = "/org/spotlight/Shell";
 const MAX_RC_BYTES: u64 = 512 * 1024;
+const MAX_TOML_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CommandDef {
@@ -29,13 +33,16 @@ struct CommandDef {
 }
 
 struct ShellPlugin {
-    commands_dir: PathBuf,
+    commands_dir: Option<PathBuf>,
     rc_files: Vec<(String, PathBuf)>,
 }
 
 fn default_rc_files() -> Vec<(String, PathBuf)> {
     let mut files = Vec::new();
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    else {
         return files;
     };
     files.push(("bashrc".to_string(), home.join(".bashrc")));
@@ -47,17 +54,17 @@ fn default_rc_files() -> Vec<(String, PathBuf)> {
     files
 }
 
-fn default_commands_dir() -> PathBuf {
+fn default_commands_dir() -> Option<PathBuf> {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| {
             std::env::var_os("HOME")
                 .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
                 .map(|h| h.join(".local/share"))
-        })
-        .unwrap_or_else(|| PathBuf::from("."));
-    data.join("spotlight/commands")
+        })?;
+    Some(data.join("spotlight/commands"))
 }
 
 fn unquote_toml_value(raw: &str) -> Option<String> {
@@ -166,7 +173,7 @@ fn parse_command_toml(id: &str, text: &str) -> Option<CommandDef> {
         name: name.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| id.to_string()),
         description: description
             .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "Shell command".to_string()),
+            .unwrap_or_else(|| i18n::tr("shell.default_desc")),
         command,
         icon: icon
             .filter(|s| !s.trim().is_empty())
@@ -187,79 +194,113 @@ fn is_valid_alias_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-fn parse_shell_quoted_value(raw: &str) -> Option<String> {
-    let s = raw.trim_start();
-    if let Some(rest) = s.strip_prefix('\'') {
-        let mut out = String::new();
-        let mut idx = 0;
-        let bytes = rest.as_bytes();
-        while idx < bytes.len() {
-            if rest[idx..].starts_with("'\\''") {
-                out.push('\'');
-                idx += 4;
-                continue;
-            }
-            let ch = rest[idx..].chars().next()?;
-            if ch == '\'' {
-                return Some(out);
-            }
-            out.push(ch);
-            idx += ch.len_utf8();
-        }
+/// Parse one complete POSIX shell alias value word, supporting adjacent concatenated
+/// unquoted / `'...'` / `"..."` segments (e.g. `'rm -rf ~/'".cache/app"` or `'git '\''wip'\'''`).
+/// Rejects unclosed quotes, unquoted shell control operators, and trailing non-comment tokens.
+fn parse_shell_alias_value(raw: &str) -> Option<String> {
+    let s = raw.trim_start_matches([' ', '\t']);
+    if s.is_empty() || s.starts_with('#') {
         return None;
     }
-    if let Some(rest) = s.strip_prefix('"') {
-        let mut out = String::new();
-        let mut chars = rest.chars();
-        while let Some(ch) = chars.next() {
-            if ch == '\\' {
-                match chars.next() {
-                    Some('"') => out.push('"'),
-                    Some('\\') => out.push('\\'),
-                    Some('$') => out.push('$'),
-                    Some('`') => out.push('`'),
-                    Some('n') => out.push('\n'),
-                    Some('t') => out.push('\t'),
-                    Some(other) => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                    None => return None,
-                }
-            } else if ch == '"' {
-                return Some(out);
-            } else {
-                out.push(ch);
-            }
-        }
-        return None;
-    }
-    // Unquoted value: read up to unescaped whitespace or `#`.
+
     let mut out = String::new();
-    let mut chars = s.chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            if let Some(next) = chars.next() {
+    let mut chars = s.chars().peekable();
+    let mut saw_any = false;
+
+    while let Some(&ch) = chars.peek() {
+        match ch {
+            '\'' => {
+                chars.next();
+                saw_any = true;
+                let mut closed = false;
+                for c in chars.by_ref() {
+                    if c == '\'' {
+                        closed = true;
+                        break;
+                    }
+                    out.push(c);
+                }
+                if !closed {
+                    return None;
+                }
+            }
+            '"' => {
+                chars.next();
+                saw_any = true;
+                let mut closed = false;
+                while let Some(c) = chars.next() {
+                    if c == '\\' {
+                        match chars.next() {
+                            Some('"') => out.push('"'),
+                            Some('\\') => out.push('\\'),
+                            Some('$') => out.push('$'),
+                            Some('`') => out.push('`'),
+                            Some(other) => {
+                                out.push('\\');
+                                out.push(other);
+                            }
+                            None => return None,
+                        }
+                    } else if c == '"' {
+                        closed = true;
+                        break;
+                    } else {
+                        out.push(c);
+                    }
+                }
+                if !closed {
+                    return None;
+                }
+            }
+            '\\' => {
+                chars.next();
+                let next = chars.next()?;
+                saw_any = true;
                 out.push(next);
             }
-        } else if ch.is_whitespace() || ch == '#' {
-            break;
-        } else {
-            out.push(ch);
+            '$' => {
+                chars.next();
+                if matches!(chars.peek(), Some('\'') | Some('"')) {
+                    // Reject ANSI-C `$'...'` / locale `$"..."` quoting instead of mangling into `$var`.
+                    return None;
+                }
+                saw_any = true;
+                out.push('$');
+            }
+            c if c.is_whitespace() => break,
+            ';' | '&' | '|' | '<' | '>' | '(' | ')' => return None,
+            other => {
+                chars.next();
+                saw_any = true;
+                out.push(other);
+            }
         }
     }
-    (!out.is_empty()).then_some(out)
+
+    // After the alias word ends, only whitespace and an optional `# comment` may remain.
+    let remainder: String = chars.collect();
+    let tail = remainder.trim_start_matches([' ', '\t']);
+    if !tail.is_empty() && !tail.starts_with('#') {
+        return None;
+    }
+
+    (saw_any && !out.is_empty()).then_some(out)
 }
 
-fn preview_snippet(cmd: &str) -> String {
-    let single_line = cmd.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut chars = single_line.chars();
-    let taken: String = chars.by_ref().take(56).collect();
-    if chars.next().is_some() {
-        format!("{taken}…")
-    } else {
-        taken
-    }
+fn is_potentially_destructive(cmd: &str) -> bool {
+    cmd.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')' | '`'))
+        .any(|tok| {
+            let clean = tok.trim_matches(|c| matches!(c, '\\' | '\'' | '"'));
+            let base = clean
+                .rsplit('/')
+                .next()
+                .unwrap_or(clean)
+                .trim_matches(|c| matches!(c, '\\' | '\'' | '"'));
+            matches!(
+                base,
+                "rm" | "dd" | "mkfs" | "shred" | "reboot" | "shutdown" | "poweroff"
+            ) || base.starts_with("mkfs.")
+        })
 }
 
 fn parse_shell_aliases(source_label: &str, text: &str) -> Vec<CommandDef> {
@@ -286,7 +327,7 @@ fn parse_shell_aliases(source_label: &str, text: &str) -> Vec<CommandDef> {
         if !is_valid_alias_name(name) {
             continue;
         }
-        let Some(cmd) = parse_shell_quoted_value(val_raw) else {
+        let Some(cmd) = parse_shell_alias_value(val_raw) else {
             continue;
         };
         let cmd_trimmed = cmd.trim();
@@ -297,10 +338,11 @@ fn parse_shell_aliases(source_label: &str, text: &str) -> Vec<CommandDef> {
         let def = CommandDef {
             id: format!("alias:{source_label}:{name}"),
             name: name.to_string(),
-            description: format!("Alias (.{source_label}) · {}", preview_snippet(cmd_trimmed)),
+            // Never broadcast raw alias command bodies over session D-Bus (may contain inline tokens/hosts).
+            description: format!("Alias (.{source_label})"),
             command: cmd_trimmed.to_string(),
             icon: "utilities-terminal".to_string(),
-            confirm: false,
+            confirm: is_potentially_destructive(cmd_trimmed),
             terminal: true,
             kind_tag: "alias".to_string(),
             score_bias: -20,
@@ -320,13 +362,7 @@ fn parse_shell_aliases(source_label: &str, text: &str) -> Vec<CommandDef> {
 fn load_rc_aliases(rc_files: &[(String, PathBuf)]) -> Vec<CommandDef> {
     let mut out = Vec::new();
     for (label, path) in rc_files {
-        let Ok(meta) = fs::symlink_metadata(path) else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() > MAX_RC_BYTES {
-            continue;
-        }
-        let Ok(content) = fs::read_to_string(path) else {
+        let Some(content) = read_bounded_regular_file(path, MAX_RC_BYTES) else {
             continue;
         };
         out.extend(parse_shell_aliases(label, &content));
@@ -334,8 +370,8 @@ fn load_rc_aliases(rc_files: &[(String, PathBuf)]) -> Vec<CommandDef> {
     out
 }
 
-fn load_all_commands(dir: &Path, rc_files: &[(String, PathBuf)]) -> Vec<CommandDef> {
-    let mut defs = load_commands(dir);
+fn load_all_commands(dir: Option<&Path>, rc_files: &[(String, PathBuf)]) -> Vec<CommandDef> {
+    let mut defs = dir.map(load_commands).unwrap_or_default();
     let mut seen_names: HashSet<String> = defs.iter().map(|d| d.name.to_lowercase()).collect();
     for alias in load_rc_aliases(rc_files) {
         if seen_names.insert(alias.name.to_lowercase()) {
@@ -345,8 +381,23 @@ fn load_all_commands(dir: &Path, rc_files: &[(String, PathBuf)]) -> Vec<CommandD
     defs
 }
 
+fn read_bounded_regular_file(path: &Path, max_bytes: u64) -> Option<String> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.file_type().is_file() || meta.len() > max_bytes {
+        return None;
+    }
+    let mut buf = String::new();
+    file.take(max_bytes + 1).read_to_string(&mut buf).ok()?;
+    (buf.len() as u64 <= max_bytes).then_some(buf)
+}
+
 fn resolve_command_by_id(
-    dir: &Path,
+    dir: Option<&Path>,
     rc_files: &[(String, PathBuf)],
     id: &str,
 ) -> Option<CommandDef> {
@@ -359,20 +410,17 @@ fn resolve_command_by_id(
             .iter()
             .find(|(label, _)| label == source)
             .map(|(_, p)| p)?;
-        let meta = fs::symlink_metadata(path).ok()?;
-        if !meta.is_file() || meta.len() > MAX_RC_BYTES {
-            return None;
-        }
-        let content = fs::read_to_string(path).ok()?;
+        let content = read_bounded_regular_file(path, MAX_RC_BYTES)?;
         return parse_shell_aliases(source, &content)
             .into_iter()
             .find(|d| d.id == id);
     }
+    let dir = dir?;
     if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
         return None;
     }
     let path = dir.join(format!("{id}.toml"));
-    let content = fs::read_to_string(path).ok()?;
+    let content = read_bounded_regular_file(&path, MAX_TOML_BYTES)?;
     parse_command_toml(id, &content)
 }
 
@@ -392,7 +440,7 @@ fn load_commands(dir: &Path) -> Vec<CommandDef> {
         let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
             continue;
         };
-        let Ok(content) = fs::read_to_string(&path) else {
+        let Some(content) = read_bounded_regular_file(&path, MAX_TOML_BYTES) else {
             continue;
         };
         if let Some(def) = parse_command_toml(stem, &content) {
@@ -403,19 +451,20 @@ fn load_commands(dir: &Path) -> Vec<CommandDef> {
 }
 
 fn score_command(query: &str, def: &CommandDef) -> Option<i32> {
-    let base = if query.is_empty() {
+    let q = fold_text(query.trim());
+    let base = if q.is_empty() {
         Some(600)
     } else {
-        let name = def.name.to_lowercase();
-        let desc = def.description.to_lowercase();
-        let id = def.id.to_lowercase();
-        if name == query || id == query {
+        let name = fold_text(&def.name);
+        let desc = fold_text(&def.description);
+        let id = fold_text(&def.id);
+        if name == q || id == q {
             Some(980)
-        } else if name.starts_with(query) || id.starts_with(query) {
+        } else if name.starts_with(&q) || id.starts_with(&q) {
             Some(840)
-        } else if name.contains(query) || id.contains(query) {
+        } else if name.contains(&q) || id.contains(&q) {
             Some(680)
-        } else if desc.contains(query) {
+        } else if desc.contains(&q) {
             Some(520)
         } else {
             None
@@ -437,17 +486,21 @@ fn owned_actions(confirm: bool) -> OwnedValue {
     map.insert(
         "run".to_string(),
         if confirm {
-            "Confirmar e executar".to_string()
+            i18n::tr("shell.action_confirm_run")
         } else {
-            "Executar comando".to_string()
+            i18n::tr("shell.action_run")
         },
     );
-    map.insert("copy".to_string(), "Copiar comando".to_string());
+    map.insert("copy".to_string(), i18n::tr("shell.action_copy"));
     OwnedValue::from(map)
 }
 
 fn copy_to_clipboard(text: &str) -> bool {
-    for (bin, args) in [("wl-copy", &[][..]), ("xclip", &["-selection", "clipboard"]), ("xsel", &["--clipboard", "--input"])] {
+    for (bin, args) in [
+        ("wl-copy", &[][..]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ] {
         if let Ok(mut child) = Command::new(bin)
             .args(args)
             .stdin(Stdio::piped())
@@ -456,11 +509,29 @@ fn copy_to_clipboard(text: &str) -> bool {
             .spawn()
         {
             if let Some(mut stdin) = child.stdin.take() {
-                use std::io::Write;
-                let _ = stdin.write_all(text.as_bytes());
+                let bytes = text.as_bytes().to_vec();
+                let _ = std::thread::Builder::new()
+                    .name("spot-clip-write".into())
+                    .spawn(move || {
+                        use std::io::Write;
+                        let _ = stdin.write_all(&bytes);
+                    });
             }
-            if child.wait().is_ok_and(|s| s.success()) {
-                return true;
+            let started = Instant::now();
+            loop {
+                match child.try_wait() {
+                    Ok(Some(st)) if st.success() => return true,
+                    Ok(Some(_)) | Err(_) => break,
+                    Ok(None) if started.elapsed() >= Duration::from_millis(500) => {
+                        let _ = std::thread::Builder::new()
+                            .name("spot-clip-reap".into())
+                            .spawn(move || {
+                                let _ = child.wait();
+                            });
+                        return true;
+                    }
+                    Ok(None) => std::thread::sleep(Duration::from_millis(15)),
+                }
             }
         }
     }
@@ -468,30 +539,28 @@ fn copy_to_clipboard(text: &str) -> bool {
 }
 
 fn execute_command_def(def: &CommandDef, action: &str) -> bool {
-    if action == "copy" {
-        return copy_to_clipboard(&def.command);
+    match action {
+        "copy" => copy_to_clipboard(&def.command),
+        "run" | "" => {
+            if !def.terminal && !def.confirm {
+                return actions::run_shell_background(&def.command);
+            }
+            if def.confirm {
+                return actions::run_shell_in_terminal_confirmed(&def.name, &def.command);
+            }
+            actions::run_shell_in_terminal(&def.command)
+        }
+        _ => false,
     }
-    if !def.terminal && !def.confirm {
-        return actions::run_shell_background(&def.command);
-    }
-    if def.confirm {
-        let escaped_title = def.name.replace('\'', "'\\''");
-        let script = format!(
-            "printf 'Executar \"%s\"? [s/N] ' '{}'; read -r ans; case \"$ans\" in [sSyY]*) {} ;; *) echo 'Cancelado.' ;; esac",
-            escaped_title, def.command
-        );
-        return actions::run_shell_in_terminal(&script);
-    }
-    actions::run_shell_in_terminal(&def.command)
 }
 
 #[interface(name = "org.freedesktop.Spotlight.Plugin1")]
 impl ShellPlugin {
     fn search(&self, query: &str, limit: u32) -> Vec<HashMap<String, OwnedValue>> {
-        let q = query.trim().to_lowercase();
+        let q = fold_text(query.trim());
         let cap = limit.clamp(1, 50) as usize;
         let mut matched: Vec<(i32, CommandDef)> =
-            load_all_commands(&self.commands_dir, &self.rc_files)
+            load_all_commands(self.commands_dir.as_deref(), &self.rc_files)
                 .into_iter()
                 .filter_map(|def| score_command(&q, &def).map(|score| (score, def)))
                 .collect();
@@ -515,7 +584,7 @@ impl ShellPlugin {
     }
 
     fn activate(&self, id: &str, action: &str) -> bool {
-        let Some(def) = resolve_command_by_id(&self.commands_dir, &self.rc_files, id) else {
+        let Some(def) = resolve_command_by_id(self.commands_dir.as_deref(), &self.rc_files, id) else {
             return false;
         };
         execute_command_def(&def, action)
@@ -524,7 +593,9 @@ impl ShellPlugin {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let commands_dir = default_commands_dir();
-    fs::create_dir_all(&commands_dir)?;
+    if let Some(ref dir) = commands_dir {
+        let _ = spotlight::indexer::ensure_private_dir(dir);
+    }
     let rc_files = default_rc_files();
 
     let connection = Connection::session()?;
@@ -584,16 +655,41 @@ alias gs="git status" # inline comment
 alias -g L='| less'
 alias wip='git commit -m '\''wip'\'''
 alias c=clear
+alias clean='rm -rf ~/'".cache/myapp"
+alias purge='rm -rf /tmp/build_'"$USER"
+alias secret='curl -H "Authorization: Bearer super_secret_token" https://internal.corp'
+alias unclosed='rm -rf ~/
+alias multi='echo ok' second='echo nope'
 alias bad/name='echo no'
 "#;
         let aliases = parse_shell_aliases("bashrc", rc);
-        assert_eq!(aliases.len(), 4);
+        assert_eq!(aliases.len(), 7);
         assert_eq!(aliases[0].id, "alias:bashrc:ll");
         assert_eq!(aliases[0].command, "ls -la --color=auto");
-        assert!(aliases[0].description.starts_with("Alias (.bashrc)"));
+        assert_eq!(aliases[0].description, "Alias (.bashrc)");
+        assert!(!aliases[0].confirm);
         assert_eq!(aliases[1].command, "git status");
         assert_eq!(aliases[2].command, "git commit -m 'wip'");
         assert_eq!(aliases[3].command, "clear");
+        // Concatenated quoted alias segments must NOT be silently truncated to `rm -rf ~/`!
+        assert_eq!(aliases[4].command, "rm -rf ~/.cache/myapp");
+        assert!(aliases[4].confirm, "destructive alias must require confirmation");
+        assert_eq!(aliases[5].command, "rm -rf /tmp/build_$USER");
+        assert!(aliases[5].confirm);
+        // Alias description exposed over D-Bus must never leak inline tokens/URLs.
+        assert!(!aliases[6].description.contains("super_secret_token"));
+        assert!(!aliases[6].description.contains("internal.corp"));
+        // Reject unknown actions.
+        assert!(!execute_command_def(&aliases[0], "bogus-action"));
+        // Mid-word `#` is literal in POSIX shell; ANSI-C `$'...'` is rejected instead of mangled;
+        // backslash-escaped and quoted destructive commands still require confirmation.
+        assert_eq!(
+            parse_shell_alias_value("'echo v1'#notcomment").as_deref(),
+            Some("echo v1#notcomment")
+        );
+        assert_eq!(parse_shell_alias_value("'rm -rf ~/'$'cache'"), None);
+        assert!(is_potentially_destructive("\\rm -rf /tmp/x"));
+        assert!(is_potentially_destructive("'rm' -rf /tmp/x"));
     }
 
     #[test]
@@ -614,15 +710,15 @@ alias bad/name='echo no'
         fs::write(&bashrc, "alias gs='git status'\nalias ll='ls -la'\n").unwrap();
 
         let rc_files = vec![("bashrc".to_string(), bashrc)];
-        let all = load_all_commands(&cmd_dir, &rc_files);
+        let all = load_all_commands(Some(&cmd_dir), &rc_files);
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].id, "gs");
         assert_eq!(all[0].command, "git status -sb");
         assert_eq!(all[1].id, "alias:bashrc:ll");
 
-        assert!(resolve_command_by_id(&cmd_dir, &rc_files, "alias:bashrc:ll").is_some());
-        assert!(resolve_command_by_id(&cmd_dir, &rc_files, "alias:bashrc:../bad").is_none());
-        assert!(resolve_command_by_id(&cmd_dir, &rc_files, "../etc/passwd").is_none());
+        assert!(resolve_command_by_id(Some(&cmd_dir), &rc_files, "alias:bashrc:ll").is_some());
+        assert!(resolve_command_by_id(Some(&cmd_dir), &rc_files, "alias:bashrc:../bad").is_none());
+        assert!(resolve_command_by_id(Some(&cmd_dir), &rc_files, "../etc/passwd").is_none());
 
         let _ = fs::remove_dir_all(&tmp);
     }

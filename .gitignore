@@ -6,6 +6,9 @@ debian/*.debhelper.log
 debian/debhelper-build-stamp
 debian/spotlight/
 *.deb
+*.zip
 *.buildinfo
 *.changes
 .env
+__pycache__/
+*.pyc

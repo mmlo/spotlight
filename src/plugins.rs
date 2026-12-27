@@ -2,22 +2,24 @@
 //! GNOME SearchProvider2 integration, VS Code recents, and legacy user JSON plugins.
 
 use crate::files::MediaKind;
-use crate::query::{sort_and_limit, Action, Entry, Kind, QueryMode, Scored};
+use crate::query::{Action, Entry, Kind, QueryMode, Scored};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::sync::{mpsc, Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use url::Url;
 use zbus::zvariant::OwnedValue;
 
 const MAX_PLUGIN_JSON_BYTES: u64 = 64 * 1024;
-const MAX_VSCODE_DB_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_VSCODE_JSON_BYTES: u64 = 2 * 1024 * 1024;
+const SEARCH_PROVIDER_TIMEOUT_MS: u64 = 300;
 const DEFAULT_PLUGIN_TIMEOUT_MS: u64 = 250;
 const MIN_PLUGIN_TIMEOUT_MS: u64 = 50;
 const MAX_PLUGIN_TIMEOUT_MS: u64 = 1500;
@@ -95,12 +97,15 @@ struct CachedPluginEntry {
     hits: Vec<PluginHit>,
 }
 
+type PluginCacheKey = (String, QueryMode, String);
+type PluginCacheMap = HashMap<PluginCacheKey, CachedPluginEntry>;
+
 #[derive(Clone, Debug, Default)]
 pub struct PluginRegistry {
     manifests: Arc<RwLock<Vec<PluginManifest>>>,
     disabled_ids: Arc<RwLock<HashSet<String>>>,
     health: Arc<Mutex<HashMap<String, PluginHealth>>>,
-    cache: Arc<Mutex<HashMap<(String, QueryMode, String), CachedPluginEntry>>>,
+    cache: Arc<Mutex<PluginCacheMap>>,
 }
 
 impl PluginRegistry {
@@ -206,8 +211,7 @@ impl PluginRegistry {
         }
         let health = self.health.clone();
         std::thread::spawn(move || {
-            let active = zbus::blocking::Connection::session()
-                .ok()
+            let active = session_connection_with_timeout(Duration::from_millis(500))
                 .map(|c| list_active_bus_names(&c))
                 .unwrap_or_default();
             for manifest in autostart {
@@ -332,8 +336,8 @@ pub fn parse_plugin_manifest(raw: &str) -> Option<PluginManifest> {
         .and_then(|v| v.as_array())
         .map(|arr| {
             arr.iter()
-                .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
-                .filter(|s| !s.is_empty())
+                .filter_map(|v| v.as_str().map(|s| s.trim_start().to_string()))
+                .filter(|s| !s.trim().is_empty())
                 .collect()
         })
         .unwrap_or_default();
@@ -413,19 +417,13 @@ pub fn load_native_plugins_from_dirs(dirs: &[PathBuf]) -> Vec<PluginManifest> {
             .collect();
         paths.sort();
         for path in paths {
-            let Ok(meta) = fs::symlink_metadata(&path) else {
+            let Ok(bytes) = crate::indexer::read_regular_file_bounded(&path, MAX_PLUGIN_JSON_BYTES)
+            else {
                 continue;
             };
-            if !meta.is_file() || meta.len() > MAX_PLUGIN_JSON_BYTES {
-                continue;
-            }
-            let mut raw = String::new();
-            let Ok(mut f) = File::open(&path) else {
+            let Ok(raw) = String::from_utf8(bytes) else {
                 continue;
             };
-            if f.read_to_string(&mut raw).is_err() {
-                continue;
-            }
             if let Some(manifest) = parse_plugin_manifest(&raw) {
                 by_id.insert(manifest.id.clone(), manifest);
             }
@@ -450,6 +448,33 @@ fn has_command_category(manifest: &PluginManifest) -> bool {
         .any(|c| matches!(c.as_str(), "commands" | "command" | "terminal" | "shell"))
 }
 
+fn strip_plugin_prefix<'a>(trimmed: &'a str, prefix: &str) -> Option<&'a str> {
+    let rest = trimmed.strip_prefix(prefix)?;
+    // If prefix ends with an alphanumeric character (e.g. "obs" or "gh" without trailing space),
+    // require a word/whitespace boundary so "obs" never hijacks "obsidian" and "gh" never hijacks "ghostty".
+    let ends_alnum = prefix
+        .chars()
+        .last()
+        .is_some_and(|c| c.is_ascii_alphanumeric());
+    if ends_alnum && !rest.is_empty() && !rest.starts_with(|c: char| c.is_whitespace() || c == ':')
+    {
+        return None;
+    }
+    Some(rest)
+}
+
+fn parse_exec_argv(raw: &str) -> Option<(String, Vec<String>)> {
+    let argv = glib::shell_parse_argv(raw).ok()?;
+    let mut iter = argv.into_iter().map(|s| s.to_string_lossy().into_owned());
+    let mut bin = iter.next()?;
+    if let Some(rest) = bin.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            bin = home.join(rest).to_string_lossy().into_owned();
+        }
+    }
+    Some((bin, iter.collect()))
+}
+
 pub fn effective_query_for_manifest<'a>(
     manifest: &PluginManifest,
     raw_query: &'a str,
@@ -457,7 +482,7 @@ pub fn effective_query_for_manifest<'a>(
 ) -> Option<(&'a str, bool)> {
     let trimmed = raw_query.trim();
     for prefix in &manifest.prefixes {
-        if let Some(rest) = trimmed.strip_prefix(prefix.as_str()) {
+        if let Some(rest) = strip_plugin_prefix(trimmed, prefix.as_str()) {
             let rest_trimmed = rest.trim();
             if rest_trimmed.chars().count() >= manifest.min_query_length
                 || (manifest.min_query_length <= 1 && !rest.is_empty())
@@ -492,18 +517,32 @@ pub fn effective_query_for_manifest<'a>(
         QueryMode::All => {
             (trimmed.chars().count() >= manifest.min_query_length).then_some((trimmed, false))
         }
-        QueryMode::Files | QueryMode::Apps | QueryMode::Calc | QueryMode::Tags | QueryMode::Clipboard => {
-            None
-        }
+        QueryMode::Files
+        | QueryMode::Apps
+        | QueryMode::Calc
+        | QueryMode::Tags
+        | QueryMode::Clipboard
+        | QueryMode::Emoji
+        | QueryMode::Snippets
+        | QueryMode::Ai
+        | QueryMode::Windows
+        | QueryMode::Browser
+        | QueryMode::Buffer => None,
     }
 }
 
 fn list_active_bus_names(conn: &zbus::blocking::Connection) -> HashSet<String> {
-    zbus::blocking::fdo::DBusProxy::new(conn)
-        .ok()
-        .and_then(|dbus| dbus.list_names().ok())
-        .map(|names| names.into_iter().map(|n| n.to_string()).collect())
-        .unwrap_or_default()
+    let inner = conn.inner().clone();
+    block_on_timeout(
+        async move {
+            let dbus = zbus::fdo::DBusProxy::new(&inner).await.ok()?;
+            let names = dbus.list_names().await.ok()?;
+            Some(names.into_iter().map(|n| n.to_string()).collect())
+        },
+        Duration::from_millis(250),
+    )
+    .flatten()
+    .unwrap_or_default()
 }
 
 fn maybe_spawn_plugin(manifest: &PluginManifest, health: &Arc<Mutex<HashMap<String, PluginHealth>>>) {
@@ -523,17 +562,15 @@ fn maybe_spawn_plugin(manifest: &PluginManifest, health: &Arc<Mutex<HashMap<Stri
         entry.last_spawn_attempt = Some(now);
     }
 
-    let mut parts = exec.split_whitespace();
-    let Some(bin) = parts.next() else {
+    let Some((bin, args)) = parse_exec_argv(exec) else {
         return;
     };
-    let args: Vec<&str> = parts.collect();
-    let _ = Command::new(bin)
-        .args(args)
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
+        .stderr(Stdio::null());
+    let _ = crate::actions::spawn_reaped(cmd);
 }
 
 fn backoff_duration(consecutive_failures: u32) -> Option<Duration> {
@@ -705,6 +742,80 @@ fn parse_plugin_dbus_items(
     hits
 }
 
+pub fn block_on_timeout<F: std::future::Future>(
+    fut: F,
+    timeout: Duration,
+) -> Option<F::Output> {
+    struct ParkSignal {
+        notified: Mutex<bool>,
+        cond: Condvar,
+    }
+    impl std::task::Wake for ParkSignal {
+        fn wake(self: Arc<Self>) {
+            self.wake_by_ref();
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            let mut guard = self.notified.lock().unwrap_or_else(|e| e.into_inner());
+            *guard = true;
+            self.cond.notify_one();
+        }
+    }
+
+    let deadline = Instant::now() + timeout;
+    let signal = Arc::new(ParkSignal {
+        notified: Mutex::new(false),
+        cond: Condvar::new(),
+    });
+    let waker = std::task::Waker::from(signal.clone());
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut fut = std::pin::pin!(fut);
+
+    loop {
+        if let std::task::Poll::Ready(val) = fut.as_mut().poll(&mut cx) {
+            return Some(val);
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return None;
+        }
+        let rem = deadline.saturating_duration_since(now);
+        let mut guard = signal.notified.lock().unwrap_or_else(|e| e.into_inner());
+        if !*guard {
+            let (g, _) = signal
+                .cond
+                .wait_timeout(guard, rem)
+                .unwrap_or_else(|e| e.into_inner());
+            guard = g;
+        }
+        *guard = false;
+    }
+}
+
+pub async fn bare_proxy<'a>(
+    conn: &'a zbus::Connection,
+    dest: &'a str,
+    path: &'a str,
+    iface: &'a str,
+) -> Option<zbus::Proxy<'a>> {
+    zbus::proxy::Builder::<zbus::Proxy<'a>>::new(conn)
+        .destination(dest)
+        .ok()?
+        .path(path)
+        .ok()?
+        .interface(iface)
+        .ok()?
+        .cache_properties(zbus::CacheProperties::No)
+        .build()
+        .await
+        .ok()
+}
+
+pub fn session_connection_with_timeout(timeout: Duration) -> Option<zbus::blocking::Connection> {
+    block_on_timeout(zbus::Connection::session(), timeout)?
+        .ok()
+        .map(zbus::blocking::Connection::from)
+}
+
 pub fn query_native_plugins(
     registry: &PluginRegistry,
     raw_query: &str,
@@ -712,13 +823,24 @@ pub fn query_native_plugins(
     generation: &Arc<AtomicU64>,
     wanted: u64,
 ) -> Vec<PluginHit> {
+    query_native_plugins_with_retry(registry, raw_query, mode, generation, wanted).0
+}
+
+pub fn query_native_plugins_with_retry(
+    registry: &PluginRegistry,
+    raw_query: &str,
+    mode: QueryMode,
+    generation: &Arc<AtomicU64>,
+    wanted: u64,
+) -> (Vec<PluginHit>, bool) {
     if registry.is_empty() || generation.load(Ordering::Relaxed) != wanted {
-        return Vec::new();
+        return (Vec::new(), false);
     }
-    let Ok(conn) = zbus::blocking::Connection::session() else {
-        return Vec::new();
+    let Some(conn) = session_connection_with_timeout(Duration::from_millis(MAX_PLUGIN_TIMEOUT_MS + 150))
+    else {
+        return (Vec::new(), false);
     };
-    query_native_plugins_on_connection(registry, &conn, raw_query, mode, generation, wanted)
+    query_native_plugins_with_retry_on_connection(registry, &conn, raw_query, mode, generation, wanted)
 }
 
 pub fn query_native_plugins_on_connection(
@@ -729,9 +851,20 @@ pub fn query_native_plugins_on_connection(
     generation: &Arc<AtomicU64>,
     wanted: u64,
 ) -> Vec<PluginHit> {
+    query_native_plugins_with_retry_on_connection(registry, conn, raw_query, mode, generation, wanted).0
+}
+
+pub fn query_native_plugins_with_retry_on_connection(
+    registry: &PluginRegistry,
+    conn: &zbus::blocking::Connection,
+    raw_query: &str,
+    mode: QueryMode,
+    generation: &Arc<AtomicU64>,
+    wanted: u64,
+) -> (Vec<PluginHit>, bool) {
     let manifests = registry.snapshot_manifests();
     if manifests.is_empty() || generation.load(Ordering::Relaxed) != wanted {
-        return Vec::new();
+        return (Vec::new(), false);
     }
 
     let now = Instant::now();
@@ -740,7 +873,7 @@ pub fn query_native_plugins_on_connection(
 
     for manifest in manifests {
         if generation.load(Ordering::Relaxed) != wanted {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         if !manifest.enabled || !registry.is_ui_enabled(&manifest.id) || !token_ready(&manifest) {
             continue;
@@ -766,7 +899,7 @@ pub fn query_native_plugins_on_connection(
     }
 
     if to_query.is_empty() {
-        return cached_hits;
+        return (cached_hits, false);
     }
 
     let active_names = list_active_bus_names(conn);
@@ -778,31 +911,68 @@ pub fn query_native_plugins_on_connection(
 
     let (tx, rx) = mpsc::channel::<(String, Result<Vec<PluginHit>, ()>)>();
     let mut dispatched: HashMap<String, Dispatched> = HashMap::new();
+    let mut needs_retry = false;
 
     for (manifest, query_owned, prefix_triggered) in to_query {
         if generation.load(Ordering::Relaxed) != wanted {
-            return Vec::new();
+            return (Vec::new(), false);
         }
 
-        if !active_names.contains(manifest.dbus_name.as_str()) {
+        // When `manifest.exec.is_none()`, proceed directly so D-Bus service activation works.
+        if !active_names.contains(manifest.dbus_name.as_str()) && manifest.exec.is_some() {
             maybe_spawn_plugin(&manifest, &registry.health);
-            continue;
+            // Wait briefly (up to 120ms) for a cold-spawned plugin to claim its bus name so
+            // the very first query succeeds instead of dropping silently.
+            let mut became_ready = false;
+            if let Ok(bn) = zbus::names::BusName::try_from(manifest.dbus_name.as_str()) {
+                let bn_owned = bn.to_owned();
+                for _ in 0..6 {
+                    if generation.load(Ordering::Relaxed) != wanted {
+                        return (Vec::new(), false);
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                    let inner = conn.inner().clone();
+                    let name_arg = bn_owned.clone();
+                    let owned = block_on_timeout(
+                        async move {
+                            let dbus = zbus::fdo::DBusProxy::new(&inner).await.ok()?;
+                            dbus.name_has_owner(name_arg).await.ok()
+                        },
+                        Duration::from_millis(200),
+                    )
+                    .flatten()
+                    .unwrap_or(false);
+                    if owned {
+                        became_ready = true;
+                        break;
+                    }
+                }
+            }
+            if !became_ready {
+                needs_retry = true;
+                continue;
+            }
         }
 
-        let allowed = {
+        let (allowed, was_in_flight) = {
             let mut guard = registry.health.lock().unwrap_or_else(|e| e.into_inner());
             let entry = guard.entry(manifest.id.clone()).or_default();
             let cooling = entry
                 .cooldown_until
                 .is_some_and(|until| now < until);
-            if entry.in_flight || cooling {
-                false
+            if entry.in_flight {
+                (false, !cooling)
+            } else if cooling {
+                (false, false)
             } else {
                 entry.in_flight = true;
-                true
+                (true, false)
             }
         };
         if !allowed {
+            if was_in_flight {
+                needs_retry = true;
+            }
             continue;
         }
 
@@ -827,32 +997,48 @@ pub fn query_native_plugins_on_connection(
                 id: manifest_clone.id.clone(),
                 health: health_clone,
             };
-            let call_res = (|| -> Result<Vec<PluginHit>, ()> {
-                let proxy = zbus::blocking::Proxy::new(
-                    &conn_clone,
-                    manifest_clone.dbus_name.as_str(),
-                    manifest_clone.object_path.as_str(),
-                    SPOTLIGHT_PLUGIN_INTERFACE,
-                )
-                .map_err(|_| ())?;
-                let items: Vec<HashMap<String, OwnedValue>> = proxy
-                    .call("Search", &(query_owned.as_str(), manifest_clone.max_results))
-                    .map_err(|_| ())?;
-                Ok(parse_plugin_dbus_items(
+            let timeout = Duration::from_millis(manifest_clone.timeout_ms);
+            let inner = conn_clone.inner().clone();
+            let bus = manifest_clone.dbus_name.clone();
+            let path = manifest_clone.object_path.clone();
+            let query_arg = query_owned.clone();
+            let max_results = manifest_clone.max_results;
+            let call_res = match block_on_timeout(
+                async move {
+                    let proxy = bare_proxy(
+                        &inner,
+                        bus.as_str(),
+                        path.as_str(),
+                        SPOTLIGHT_PLUGIN_INTERFACE,
+                    )
+                    .await
+                    .ok_or(())?;
+                    proxy
+                        .call::<_, _, Vec<HashMap<String, OwnedValue>>>(
+                            "Search",
+                            &(query_arg.as_str(), max_results),
+                        )
+                        .await
+                        .map_err(|_| ())
+                },
+                timeout,
+            ) {
+                Some(Ok(items)) => Ok(parse_plugin_dbus_items(
                     &manifest_clone,
                     &query_owned,
                     mode,
                     prefix_triggered,
                     items,
-                ))
-            })();
+                )),
+                _ => Err(()),
+            };
             let _ = tx_clone.send((manifest_clone.id, call_res));
         });
     }
     drop(tx);
 
     if dispatched.is_empty() {
-        return cached_hits;
+        return (cached_hits, needs_retry);
     }
 
     let global_deadline = dispatched
@@ -866,7 +1052,7 @@ pub fn query_native_plugins_on_connection(
 
     while !pending.is_empty() {
         if generation.load(Ordering::Relaxed) != wanted {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let now = Instant::now();
         if now >= global_deadline {
@@ -931,7 +1117,7 @@ pub fn query_native_plugins_on_connection(
         }
     }
 
-    all_hits
+    (all_hits, needs_retry)
 }
 
 pub fn merge_plugin_hits(results: &mut Vec<Scored>, hits: &[PluginHit], limit: usize) {
@@ -947,12 +1133,12 @@ pub fn merge_plugin_hits(results: &mut Vec<Scored>, hits: &[PluginHit], limit: u
             results.push(hit_to_scored(hit, idx));
         }
     }
-    sort_and_limit(results);
-    results.truncate(limit);
+    crate::query::sort_and_limit_to(results, limit);
 }
 
 pub fn activate_native_plugin(payload: &str) -> bool {
-    let Ok(conn) = zbus::blocking::Connection::session() else {
+    let Some(conn) = session_connection_with_timeout(Duration::from_millis(ACTIVATE_TIMEOUT_MS + 100))
+    else {
         return false;
     };
     activate_native_plugin_on_connection(&conn, payload)
@@ -971,39 +1157,55 @@ pub fn activate_native_plugin_on_connection(
     if !is_valid_bus_name(bus) || !is_valid_object_path(path) || id.is_empty() {
         return false;
     }
-    let conn = conn.clone();
+    let inner = conn.inner().clone();
     let bus = bus.to_string();
     let path = path.to_string();
     let id = id.to_string();
     let action = action.to_string();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let ok = (|| -> Result<bool, ()> {
-            let proxy = zbus::blocking::Proxy::new(
-                &conn,
+    block_on_timeout(
+        async move {
+            let proxy = bare_proxy(
+                &inner,
                 bus.as_str(),
                 path.as_str(),
                 SPOTLIGHT_PLUGIN_INTERFACE,
             )
-            .map_err(|_| ())?;
+            .await?;
             proxy
                 .call::<_, _, bool>("Activate", &(id.as_str(), action.as_str()))
-                .map_err(|_| ())
-        })()
-        .unwrap_or(false);
-        let _ = tx.send(ok);
-    });
-    rx.recv_timeout(Duration::from_millis(ACTIVATE_TIMEOUT_MS))
-        .unwrap_or(false)
+                .await
+                .ok()
+        },
+        Duration::from_millis(ACTIVATE_TIMEOUT_MS),
+    )
+    .flatten()
+    .unwrap_or(false)
 }
 
 pub fn discover_search_providers() -> Vec<SearchProviderSpec> {
-    let mut dirs = vec![PathBuf::from("/usr/share/gnome-shell/search-providers")];
-    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
-        dirs.push(data_home.join("gnome-shell/search-providers"));
+    let mut dirs = Vec::new();
+    let mut seen_dirs = HashSet::new();
+    let mut push_dir = |p: PathBuf| {
+        if seen_dirs.insert(p.clone()) {
+            dirs.push(p);
+        }
+    };
+
+    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        push_dir(data_home.join("gnome-shell/search-providers"));
     } else if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        dirs.push(home.join(".local/share/gnome-shell/search-providers"));
+        push_dir(home.join(".local/share/gnome-shell/search-providers"));
+        push_dir(home.join(".local/share/flatpak/exports/share/gnome-shell/search-providers"));
     }
+    let data_dirs = std::env::var_os("XDG_DATA_DIRS")
+        .unwrap_or_else(|| std::ffi::OsString::from("/usr/local/share:/usr/share"));
+    for dir in std::env::split_paths(&data_dirs).filter(|p| p.is_absolute()) {
+        push_dir(dir.join("gnome-shell/search-providers"));
+    }
+    push_dir(PathBuf::from("/var/lib/flatpak/exports/share/gnome-shell/search-providers"));
 
     let mut providers = Vec::new();
     let mut seen_bus = std::collections::HashSet::new();
@@ -1016,7 +1218,11 @@ pub fn discover_search_providers() -> Vec<SearchProviderSpec> {
             if path.extension().and_then(|e| e.to_str()) != Some("ini") {
                 continue;
             }
-            let Ok(text) = fs::read_to_string(&path) else {
+            let Ok(bytes) = crate::indexer::read_regular_file_bounded(&path, MAX_PLUGIN_JSON_BYTES)
+            else {
+                continue;
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
                 continue;
             };
             if let Some(spec) = parse_provider_ini(&text) {
@@ -1072,7 +1278,10 @@ pub fn parse_provider_ini(text: &str) -> Option<SearchProviderSpec> {
         }
     }
 
-    if bus_name.is_empty() || object_path.is_empty() || (!version.is_empty() && version != "2") {
+    if !is_valid_bus_name(&bus_name)
+        || !is_valid_object_path(&object_path)
+        || (!version.is_empty() && version != "2")
+    {
         return None;
     }
     if icon.is_empty() {
@@ -1089,7 +1298,36 @@ pub fn parse_provider_ini(text: &str) -> Option<SearchProviderSpec> {
     })
 }
 
+static SEARCH_PROVIDER_IN_FLIGHT: std::sync::OnceLock<Mutex<HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+struct SearchProviderGuard(String);
+impl Drop for SearchProviderGuard {
+    fn drop(&mut self) {
+        if let Some(lock) = SEARCH_PROVIDER_IN_FLIGHT.get() {
+            if let Ok(mut set) = lock.lock() {
+                set.remove(&self.0);
+            }
+        }
+    }
+}
+
 pub fn query_search_providers(
+    providers: &[SearchProviderSpec],
+    query: &str,
+    generation: &Arc<AtomicU64>,
+    wanted: u64,
+) -> Vec<PluginHit> {
+    let Some(conn) =
+        session_connection_with_timeout(Duration::from_millis(SEARCH_PROVIDER_TIMEOUT_MS + 150))
+    else {
+        return Vec::new();
+    };
+    query_search_providers_on_connection(&conn, providers, query, generation, wanted)
+}
+
+pub fn query_search_providers_on_connection(
+    conn: &zbus::blocking::Connection,
     providers: &[SearchProviderSpec],
     query: &str,
     generation: &Arc<AtomicU64>,
@@ -1099,44 +1337,76 @@ pub fn query_search_providers(
     if terms.is_empty() || query.chars().count() < 2 {
         return Vec::new();
     }
-    let Ok(conn) = zbus::blocking::Connection::session() else {
-        return Vec::new();
-    };
     // Query only providers already active on the session bus so typing never cold-starts heavy apps.
-    let active_names: std::collections::HashSet<String> = zbus::blocking::fdo::DBusProxy::new(&conn)
-        .ok()
-        .and_then(|dbus| dbus.list_names().ok())
-        .map(|names| names.into_iter().map(|n| n.to_string()).collect())
-        .unwrap_or_default();
-    let mut hits = Vec::new();
+    let active_names = list_active_bus_names(conn);
+
+    let in_flight_lock = SEARCH_PROVIDER_IN_FLIGHT.get_or_init(|| Mutex::new(HashSet::new()));
+    let (tx, rx) = mpsc::channel::<Vec<PluginHit>>();
+    let mut pending = 0usize;
+    let deadline = Instant::now() + Duration::from_millis(SEARCH_PROVIDER_TIMEOUT_MS);
+
+    // Fan out up to 6 active providers in parallel under ONE shared deadline.
     for provider in providers.iter().take(6) {
         if generation.load(Ordering::Relaxed) != wanted {
-            break;
+            return Vec::new();
         }
         if !active_names.contains(provider.bus_name.as_str()) {
             continue;
         }
-        let Ok(proxy) = zbus::blocking::Proxy::new(
-            &conn,
-            provider.bus_name.as_str(),
-            provider.object_path.as_str(),
-            "org.gnome.Shell.SearchProvider2",
-        ) else {
-            continue;
-        };
-        let Ok(ids): Result<Vec<String>, _> = proxy.call("GetInitialResultSet", &(terms.clone(),))
-        else {
-            continue;
-        };
-        if ids.is_empty() || generation.load(Ordering::Relaxed) != wanted {
-            continue;
+        {
+            let mut set = in_flight_lock.lock().unwrap_or_else(|e| e.into_inner());
+            if !set.insert(provider.bus_name.clone()) {
+                continue;
+            }
         }
-        let top_ids: Vec<&str> = ids.iter().take(3).map(String::as_str).collect();
-        let Ok(metas): Result<Vec<HashMap<String, OwnedValue>>, _> =
-            proxy.call("GetResultMetas", &(top_ids,))
-        else {
-            continue;
-        };
+        let inner = conn.inner().clone();
+        let prov = provider.clone();
+        let terms_owned: Vec<String> = terms.iter().map(|s| (*s).to_string()).collect();
+        let query_owned = query.to_string();
+        let tx_clone = tx.clone();
+        pending += 1;
+
+        std::thread::spawn(move || {
+            let _guard = SearchProviderGuard(prov.bus_name.clone());
+            let mut local_hits = Vec::new();
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                let _ = tx_clone.send(local_hits);
+                return;
+            }
+            let bus = prov.bus_name.clone();
+            let path = prov.object_path.clone();
+            let metas_opt = block_on_timeout(
+                async move {
+                    let proxy = bare_proxy(
+                        &inner,
+                        bus.as_str(),
+                        path.as_str(),
+                        "org.gnome.Shell.SearchProvider2",
+                    )
+                    .await?;
+                    let term_refs: Vec<&str> = terms_owned.iter().map(String::as_str).collect();
+                    let ids: Vec<String> = proxy
+                        .call("GetInitialResultSet", &(term_refs,))
+                        .await
+                        .ok()?;
+                    if ids.is_empty() {
+                        return Some(Vec::new());
+                    }
+                    let top_ids: Vec<&str> = ids.iter().take(3).map(String::as_str).collect();
+                    let metas: Vec<HashMap<String, OwnedValue>> = proxy
+                        .call("GetResultMetas", &(top_ids,))
+                        .await
+                        .ok()?;
+                    Some(metas)
+                },
+                remaining,
+            )
+            .flatten();
+            let Some(metas) = metas_opt else {
+                let _ = tx_clone.send(local_hits);
+                return;
+            };
             let mut hits_for_rank = 0usize;
             for meta in metas {
                 let Some(id) = meta
@@ -1159,23 +1429,22 @@ pub fn query_search_providers(
                     .get("gicon")
                     .and_then(|v| v.downcast_ref::<String>().ok())
                     .filter(|s| !s.is_empty() && !s.contains(' '))
-                    .unwrap_or_else(|| provider.icon.clone());
+                    .unwrap_or_else(|| prov.icon.clone());
 
-                hits.push(PluginHit {
-                    plugin_id: provider.desktop_id.clone(),
+                local_hits.push(PluginHit {
+                    plugin_id: prov.desktop_id.clone(),
                     title: name,
                     detail: if description.is_empty() {
-                        provider
-                            .desktop_id
+                        prov.desktop_id
                             .strip_suffix(".desktop")
-                            .unwrap_or(&provider.bus_name)
+                            .unwrap_or(&prov.bus_name)
                             .to_string()
                     } else {
                         description
                     },
                     icon: gicon,
-                    provider_bus: provider.bus_name.clone(),
-                    object_path: provider.object_path.clone(),
+                    provider_bus: prov.bus_name.clone(),
+                    object_path: prov.object_path.clone(),
                     result_id: id.clone(),
                     kind_tag: "search-provider".to_string(),
                     score: 480 - hits_for_rank as i32,
@@ -1183,11 +1452,32 @@ pub fn query_search_providers(
                     action: Action::SearchProviderActivate,
                     target: format!(
                         "{}\0{}\0{}\0{}",
-                        provider.bus_name, provider.object_path, id, query
+                        prov.bus_name, prov.object_path, id, query_owned
                     ),
                 });
                 hits_for_rank += 1;
             }
+            let _ = tx_clone.send(local_hits);
+        });
+    }
+    drop(tx);
+
+    let mut hits = Vec::new();
+    while pending > 0 {
+        if generation.load(Ordering::Relaxed) != wanted {
+            return Vec::new();
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(left) {
+            Ok(local) => {
+                pending -= 1;
+                hits.extend(local);
+            }
+            Err(_) => break,
+        }
     }
     hits
 }
@@ -1199,21 +1489,109 @@ pub fn activate_search_provider(payload: &str) -> bool {
     else {
         return false;
     };
-    let Ok(conn) = zbus::blocking::Connection::session() else {
+    if !is_valid_bus_name(bus) || !is_valid_object_path(path) || id.is_empty() {
         return false;
-    };
-    let Ok(proxy) =
-        zbus::blocking::Proxy::new(&conn, bus, path, "org.gnome.Shell.SearchProvider2")
+    }
+    let Some(conn) = session_connection_with_timeout(Duration::from_millis(ACTIVATE_TIMEOUT_MS + 100))
     else {
         return false;
     };
-    let terms: Vec<&str> = query.split_whitespace().collect();
-    proxy
-        .call::<_, _, ()>("ActivateResult", &(id, terms, 0u32))
-        .is_ok()
+    let inner = conn.inner().clone();
+    let bus = bus.to_string();
+    let path = path.to_string();
+    let id = id.to_string();
+    let terms_owned: Vec<String> = query.split_whitespace().map(str::to_string).collect();
+    block_on_timeout(
+        async move {
+            let proxy = bare_proxy(
+                &inner,
+                bus.as_str(),
+                path.as_str(),
+                "org.gnome.Shell.SearchProvider2",
+            )
+            .await?;
+            let term_refs: Vec<&str> = terms_owned.iter().map(String::as_str).collect();
+            proxy
+                .call::<_, _, ()>("ActivateResult", &(id.as_str(), term_refs, 0u32))
+                .await
+                .ok()
+                .map(|()| true)
+        },
+        Duration::from_millis(ACTIVATE_TIMEOUT_MS),
+    )
+    .flatten()
+    .unwrap_or(false)
 }
 
-/// Read recent VS Code / VSCodium / Cursor workspaces directly from SQLite state.vscdb (read-only).
+fn read_vscode_uris_from_sqlite(db_path: &Path) -> Option<Vec<String>> {
+    let meta = fs::symlink_metadata(db_path).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let conn = Connection::open_with_flags(
+        db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let _ = conn.busy_timeout(Duration::from_millis(80));
+    let _ = conn.execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;");
+    let raw = conn
+        .query_row(
+            "SELECT substr(value, 1, 2097152) FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()?;
+    let json: Value = serde_json::from_str(&raw).ok()?;
+    let entries = json.get("entries")?.as_array()?;
+    Some(
+        entries
+            .iter()
+            .take(20)
+            .filter_map(|item| {
+                item.get("folderUri")
+                    .or_else(|| item.get("fileUri"))
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
+            .collect(),
+    )
+}
+
+fn read_vscode_uris_from_storage_json(storage_path: &Path) -> Option<Vec<String>> {
+    let bytes = crate::indexer::read_regular_file_bounded(storage_path, MAX_VSCODE_JSON_BYTES).ok()?;
+    let raw = String::from_utf8(bytes).ok()?;
+    let json: Value = serde_json::from_str(&raw).ok()?;
+    let mut uris = Vec::new();
+    if let Some(arr) = json
+        .pointer("/openedPathsList/entries")
+        .and_then(Value::as_array)
+    {
+        for item in arr.iter().take(20) {
+            if let Some(u) = item
+                .get("folderUri")
+                .or_else(|| item.get("fileUri"))
+                .and_then(Value::as_str)
+            {
+                uris.push(u.to_string());
+            }
+        }
+    }
+    if uris.is_empty() {
+        if let Some(obj) = json
+            .pointer("/profileAssociations/workspaces")
+            .and_then(Value::as_object)
+        {
+            for k in obj.keys().take(20) {
+                uris.push(k.clone());
+            }
+        }
+    }
+    (!uris.is_empty()).then_some(uris)
+}
+
+/// Read recent VS Code / Insiders / Code - OSS / VSCodium / Cursor workspaces directly
+/// from SQLite `state.vscdb` (read-only) with `storage.json` fallback when locked.
 pub fn load_vscode_recents() -> Vec<Entry> {
     let config_dir = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -1229,6 +1607,13 @@ pub fn load_vscode_recents() -> Vec<Entry> {
 
     let editors = [
         ("Code", "VS Code", "visual-studio-code", "code.desktop"),
+        (
+            "Code - Insiders",
+            "VS Code Insiders",
+            "visual-studio-code-insiders",
+            "code-insiders.desktop",
+        ),
+        ("Code - OSS", "Code - OSS", "visual-studio-code", "code-oss.desktop"),
         ("VSCodium", "VSCodium", "vscodium", "codium.desktop"),
         ("Cursor", "Cursor", "cursor", "cursor.desktop"),
     ];
@@ -1236,41 +1621,15 @@ pub fn load_vscode_recents() -> Vec<Entry> {
     let mut seen = std::collections::HashSet::new();
 
     for (dir_name, app_label, icon, desktop_id) in editors {
-        let db_path = config_dir.join(dir_name).join("User/globalStorage/state.vscdb");
-        let Ok(meta) = fs::symlink_metadata(&db_path) else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() > MAX_VSCODE_DB_BYTES {
-            continue;
-        }
-        let Ok(conn) = Connection::open_with_flags(
-            &db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        ) else {
-            continue;
-        };
-        let _ = conn.busy_timeout(Duration::from_millis(80));
-        let Ok(raw) = conn.query_row(
-            "SELECT value FROM ItemTable WHERE key = 'history.recentlyOpenedPathsList'",
-            [],
-            |r| r.get::<_, String>(0),
-        ) else {
-            continue;
-        };
-        let Ok(json) = serde_json::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let Some(entries) = json.get("entries").and_then(|v| v.as_array()) else {
+        let storage_dir = config_dir.join(dir_name).join("User/globalStorage");
+        let uris = read_vscode_uris_from_sqlite(&storage_dir.join("state.vscdb"))
+            .or_else(|| read_vscode_uris_from_storage_json(&storage_dir.join("storage.json")));
+        let Some(uris) = uris else {
             continue;
         };
         let has_desktop = gio::DesktopAppInfo::new(desktop_id).is_some();
-        for item in entries.iter().take(20) {
-            let uri = item
-                .get("folderUri")
-                .or_else(|| item.get("fileUri"))
-                .and_then(|v| v.as_str());
-            let Some(uri) = uri else { continue };
-            let Ok(parsed) = Url::parse(uri) else {
+        for uri in uris.into_iter().take(20) {
+            let Ok(parsed) = Url::parse(&uri) else {
                 continue;
             };
             if parsed.scheme() != "file" {
@@ -1310,6 +1669,9 @@ pub fn load_vscode_recents() -> Vec<Entry> {
                 dimensions: None,
                 file_size: None,
                 plugin_actions: Vec::new(),
+                preview_text: None,
+                color_rgba: None,
+                pinned: false,
             });
         }
     }
@@ -1328,19 +1690,13 @@ pub fn load_user_plugins() -> Vec<UserPluginSpec> {
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        let Ok(meta) = fs::symlink_metadata(&path) else {
+        let Ok(bytes) = crate::indexer::read_regular_file_bounded(&path, MAX_PLUGIN_JSON_BYTES)
+        else {
             continue;
         };
-        if !meta.is_file() || meta.len() > MAX_PLUGIN_JSON_BYTES {
-            continue;
-        }
-        let mut raw = String::new();
-        let Ok(mut f) = File::open(&path) else {
+        let Ok(raw) = String::from_utf8(bytes) else {
             continue;
         };
-        if f.read_to_string(&mut raw).is_err() {
-            continue;
-        }
         let Ok(val) = serde_json::from_str::<Value>(&raw) else {
             continue;
         };
@@ -1361,7 +1717,7 @@ pub fn load_user_plugins() -> Vec<UserPluginSpec> {
             .to_string();
         plugins.push(UserPluginSpec {
             name: name.to_string(),
-            prefix: prefix.trim().to_string(),
+            prefix: prefix.trim_start().to_string(),
             command: command.to_string(),
             icon,
         });
@@ -1369,19 +1725,115 @@ pub fn load_user_plugins() -> Vec<UserPluginSpec> {
     plugins
 }
 
-pub fn run_user_plugin(plugin: &UserPluginSpec, arg: &str) -> Vec<Scored> {
-    let Ok(output) = Command::new(&plugin.command).arg(arg).output() else {
-        return Vec::new();
-    };
-    if !output.status.success() {
+pub fn query_user_plugins(
+    plugins: &[UserPluginSpec],
+    raw_query: &str,
+    generation: &Arc<AtomicU64>,
+    wanted: u64,
+) -> Vec<PluginHit> {
+    let trimmed = raw_query.trim();
+    if trimmed.is_empty() || generation.load(Ordering::Relaxed) != wanted {
         return Vec::new();
     }
-    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&output.stdout) else {
+    let mut hits = Vec::new();
+    for plugin in plugins {
+        if generation.load(Ordering::Relaxed) != wanted {
+            return Vec::new();
+        }
+        let Some(rest) = strip_plugin_prefix(trimmed, &plugin.prefix) else {
+            continue;
+        };
+        for scored in run_user_plugin(plugin, rest.trim()) {
+            hits.push(PluginHit {
+                plugin_id: format!("user:{}", plugin.name),
+                title: scored.entry.title,
+                detail: scored.entry.detail,
+                icon: scored.entry.icon,
+                provider_bus: String::new(),
+                object_path: String::new(),
+                result_id: String::new(),
+                kind_tag: "user-plugin".to_string(),
+                score: scored.score,
+                actions: Vec::new(),
+                action: scored.entry.action,
+                target: scored.entry.target,
+            });
+        }
+    }
+    hits
+}
+
+pub fn run_user_plugin(plugin: &UserPluginSpec, arg: &str) -> Vec<Scored> {
+    const USER_PLUGIN_TIMEOUT: Duration = Duration::from_millis(400);
+    const MAX_USER_PLUGIN_STDOUT: u64 = 256 * 1024;
+
+    let Some((bin, args)) = parse_exec_argv(&plugin.command) else {
+        return Vec::new();
+    };
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
+        .arg(arg)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let Ok(mut child) = cmd.spawn() else {
+        return Vec::new();
+    };
+    let Some(mut stdout_pipe) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Vec::new();
+    };
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = (&mut stdout_pipe)
+            .take(MAX_USER_PLUGIN_STDOUT)
+            .read_to_end(&mut buf);
+        let _ = tx.send(buf);
+    });
+
+    let kill_pg = |c: &mut std::process::Child| {
+        let pgid = c.id() as libc::pid_t;
+        if pgid > 1 {
+            unsafe {
+                libc::kill(-pgid, libc::SIGKILL);
+            }
+        }
+        let _ = c.kill();
+        let _ = c.wait();
+    };
+
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {
+                if started.elapsed() >= USER_PLUGIN_TIMEOUT {
+                    kill_pg(&mut child);
+                    return Vec::new();
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                kill_pg(&mut child);
+                return Vec::new();
+            }
+        }
+    };
+    let stdout = rx
+        .recv_timeout(Duration::from_millis(150))
+        .unwrap_or_default();
+    if !status.is_some_and(|s| s.success()) {
+        return Vec::new();
+    }
+    let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&stdout) else {
         return Vec::new();
     };
     items
         .into_iter()
-        .take(8)
+        .take(crate::query::RESULT_LIMIT)
         .enumerate()
         .filter_map(|(idx, item)| {
             let title = item.get("title")?.as_str()?.to_string();
@@ -1394,7 +1846,16 @@ pub fn run_user_plugin(plugin: &UserPluginSpec, arg: &str) -> Vec<Scored> {
             let action = match item.get("action").and_then(|v| v.as_str()) {
                 Some("copy") => Action::Copy,
                 Some("open_path") => Action::OpenPath,
-                _ => Action::OpenUrl,
+                Some("open_url") | None => {
+                    let lower = target.to_ascii_lowercase();
+                    if (!lower.starts_with("https://") && !lower.starts_with("http://"))
+                        || target.chars().any(|c| c.is_control() || c.is_whitespace())
+                    {
+                        return None;
+                    }
+                    Action::OpenUrl
+                }
+                Some(_) => return None,
             };
             Some(Scored {
                 entry: Entry {
@@ -1416,6 +1877,9 @@ pub fn run_user_plugin(plugin: &UserPluginSpec, arg: &str) -> Vec<Scored> {
                     dimensions: None,
                     file_size: None,
                     plugin_actions: Vec::new(),
+                    preview_text: None,
+                    color_rgba: None,
+                    pinned: false,
                 },
                 score: 1850 - idx as i32,
             })
@@ -1445,6 +1909,9 @@ pub fn hit_to_scored(hit: &PluginHit, rank: usize) -> Scored {
             dimensions: None,
             file_size: None,
             plugin_actions: hit.actions.clone(),
+            preview_text: None,
+            color_rgba: None,
+            pinned: false,
         },
         score,
     }
@@ -1560,6 +2027,9 @@ mod tests {
                 dimensions: None,
                 file_size: None,
                 plugin_actions: Vec::new(),
+                preview_text: None,
+                color_rgba: None,
+                pinned: false,
             },
             score: 820,
         }];
@@ -1593,6 +2063,24 @@ mod tests {
             effective_query_for_manifest(&obsidian, "obs roadmap", QueryMode::All),
             Some(("roadmap", true))
         );
+        // Trailing-space prefix "obs " must NOT hijack "obsidian".
+        assert_eq!(
+            effective_query_for_manifest(&obsidian, "obsidian", QueryMode::All),
+            Some(("obsidian", false))
+        );
+        // Even an unspaced alphanumeric prefix "gh" must NOT hijack "ghostty".
+        let gh = parse_plugin_manifest(
+            r#"{"id":"gh","name":"GitHub","dbus_name":"org.gh.Spotlight","prefixes":["gh"],"min_query_length":1}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            effective_query_for_manifest(&gh, "ghostty", QueryMode::All),
+            Some(("ghostty", false))
+        );
+        assert_eq!(
+            effective_query_for_manifest(&gh, "gh rust", QueryMode::All),
+            Some(("rust", true))
+        );
         assert_eq!(
             effective_query_for_manifest(&obsidian, "a", QueryMode::All),
             None
@@ -1608,5 +2096,17 @@ mod tests {
         assert_eq!(backoff_duration(4), Some(Duration::from_secs(4)));
         assert_eq!(backoff_duration(5), Some(Duration::from_secs(8)));
         assert_eq!(backoff_duration(10), Some(Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn block_on_timeout_cancels_pending_and_resolves_ready() {
+        assert_eq!(
+            block_on_timeout(std::future::ready(42u32), Duration::from_millis(50)),
+            Some(42u32)
+        );
+        let start = Instant::now();
+        let res = block_on_timeout(std::future::pending::<u32>(), Duration::from_millis(30));
+        assert_eq!(res, None);
+        assert!(start.elapsed() < Duration::from_millis(250));
     }
 }

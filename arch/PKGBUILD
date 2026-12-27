@@ -1,15 +1,28 @@
 # Maintainer: mmlo <https://github.com/mmlo/spotlight>
 pkgname=spotlight
-pkgver=1.1.0
+pkgver=2.0.0
 pkgrel=1
-pkgdesc='Search applications, files, calculations, and the web'
+pkgdesc='Fast Linux desktop launcher and search panel for apps, files, browser history, windows, calculations, AI, and plugins'
 arch=('x86_64')
 url='https://github.com/mmlo/spotlight'
 license=('MIT')
 options=('!lto')
 depends=('gtk3')
-makedepends=('cargo' 'gtk3' 'gdk-pixbuf2' 'pkgconf')
+optdepends=(
+    'gtk-layer-shell: Native Wayland overlay support on wlroots and KDE Plasma'
+    'wl-clipboard: Native Wayland clipboard history tracking'
+    'wtype: Direct paste (Shift+Enter) on wlroots Wayland compositors'
+    'wlrctl: Window switching and tiling on wlroots compositors (Labwc, Wayfire, River)'
+    'wmctrl: Clear maximized state before X11 window tiling'
+    'xorg-xprop: X11 Window Walker support'
+    'xdotool: X11 direct paste and window management'
+    'ffmpeg: Silent video preview in the side pane'
+    'poppler: PDF page 1 preview via pdftoppm'
+    'curl: Live currency rates and Quick AI'
+)
+makedepends=('cargo' 'gtk3' 'gdk-pixbuf2' 'pkgconf' 'dbus')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/mmlo/spotlight/archive/refs/tags/v$pkgver.tar.gz")
+# release.yml injects the exact git-archive SHA-256 into sha256sums during automated builds.
 sha256sums=('SKIP')
 
 prepare() {
@@ -28,7 +41,10 @@ package() {
     cd "$srcdir/$pkgname-$pkgver"
     install -Dm755 target/release/spotlight "$pkgdir/usr/bin/spotlight"
     install -Dm755 target/release/spotlight-shell-plugin "$pkgdir/usr/bin/spotlight-shell-plugin"
-    install -Dm644 data/spotlight.desktop "$pkgdir/usr/share/applications/spotlight.desktop"
+    install -Dm644 data/spotlight.desktop "$pkgdir/usr/share/applications/dev.mmlo.Spotlight.desktop"
     install -Dm644 data/spotlight.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/spotlight.svg"
+    install -Dm644 data/org.spotlight.shell.json "$pkgdir/usr/share/spotlight/plugins/org.spotlight.shell.json"
+    install -Dm644 locales/en.json "$pkgdir/usr/share/spotlight/locales/en.json"
+    install -Dm644 locales/pt-BR.json "$pkgdir/usr/share/spotlight/locales/pt-BR.json"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

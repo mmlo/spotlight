@@ -1,0 +1,8 @@
+{
+  "uuid": "spotlight-windows@mmlo.dev",
+  "name": "Spotlight Window Bridge",
+  "description": "Optional D-Bus bridge exposing window listing, focus, close and quick tiling to Spotlight on GNOME Wayland.",
+  "url": "https://github.com/mmlo/spotlight",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "version": 1
+}

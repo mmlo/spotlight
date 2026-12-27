@@ -24,7 +24,7 @@ Example (`~/.local/share/spotlight/plugins/shell.json`):
   "min_query_length": 1,
   "priority": 60,
   "timeout_ms": 200,
-  "max_results": 6,
+  "max_results": 8,
   "enabled": true,
   "autostart": true
 }
@@ -35,10 +35,10 @@ Example (`~/.local/share/spotlight/plugins/shell.json`):
 - `id` *(required)*: unique identifier.
 - `name` *(required)*: display fallback for subtitle.
 - `dbus_name` *(required)*: D-Bus well-known bus name.
-- `object_path` *(optional)*: D-Bus object path; if omitted, derived from `dbus_name` (e.g. `org.spotlight.Shell` → `/org/spotlight/Shell`).
-- `exec` *(optional)*: executable (plus static args, no shell) spawned lazily in the background if the bus name is not active yet.
+- `object_path` *(optional)*: D-Bus object path (`/` + `[A-Za-z0-9_/]`, no hyphens); if omitted, derived from `dbus_name` (e.g. `org.spotlight.Shell` → `/org/spotlight/Shell`).
+- `exec` *(optional)*: executable (plus static args parsed via shell-style quoting, no shell execution) spawned lazily in the background if the bus name is not active yet.
 - `categories` *(optional)*: e.g. `["commands", "terminal"]` (routes `!` and `>` queries) or `["notes"]`.
-- `prefixes` *(optional)*: explicit trigger prefixes (e.g. `["obs "]`).
+- `prefixes` *(optional)*: explicit trigger prefixes (e.g. `["obs "]`). Trailing spaces are preserved, and alphanumeric prefixes without a trailing space require a whitespace/`:` boundary.
 - `min_query_length` *(optional, default `2`)*: minimum characters before querying.
 - `priority` *(optional, `0..=100`, default `50`)*: deterministic score weight.
 - `timeout_ms` *(optional, `50..=1500`, default `250`)*: per-plugin query deadline.
@@ -46,10 +46,11 @@ Example (`~/.local/share/spotlight/plugins/shell.json`):
 - `enabled` *(optional, default `true`)*: set `false` in user dir to disable a system plugin.
 - `autostart` *(optional, default `false`)*: pre-warm `exec` on Spotlight startup.
 - `token_env` *(optional)*: environment variable required before querying (e.g. `NOTION_TOKEN`).
+- `cache_ttl_ms` *(optional, `0..=30000`, default `3000`)*: in-memory result cache TTL in milliseconds (`0` disables caching).
 
 ## D-Bus Interface (`org.freedesktop.Spotlight.Plugin1`)
 
-- `Search(query: s, limit: u) -> a(a{sv})`
+- `Search(query: s, limit: u) -> aa{sv}`
   - Each dict supports: `id` (`s`, required), `title` (`s`, required), `subtitle` (`s`), `icon` (`s`), `score` (`i`/`u`/`x`), `kind` (`s`), `actions` (`a{ss}`, surfaced via `Tab` action mode).
 - `Activate(id: s, action: s) -> b`
   - Invoked on `Enter` (with default action) or via `Tab` contextual action selection.

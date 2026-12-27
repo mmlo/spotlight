@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libgtk-3-dev \
+            libgdk-pixbuf-2.0-dev \
+            dbus \
+            xvfb \
+            xauth \
+            python3 \
+            gsettings-desktop-schemas
+
+      - name: Script syntax checks
+        run: |
+          bash -n install.sh
+          sh -n tests/ui-smoke.sh
+          python3 -m py_compile tests/firefox-smoke.py
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Unit and integration tests
+        run: cargo test --locked
+
+      - name: GTK UI smoke tests (Xvfb)
+        run: sh tests/ui-smoke.sh

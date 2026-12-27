@@ -4,6 +4,7 @@ Priority: optional
 Maintainer: mmlo <https://github.com/mmlo/spotlight>
 Build-Depends:
  cargo,
+ dbus,
  debhelper-compat (= 13),
  libgdk-pixbuf-2.0-dev,
  libgtk-3-dev,
@@ -19,6 +20,21 @@ Depends:
  libgtk-3-0t64 | libgtk-3-0,
  ${misc:Depends},
  ${shlibs:Depends},
-Description: Search applications, files, calculations, and the web
- Spotlight opens a panel that finds applications and files, evaluates a
- calculation, converts a unit, and opens a typed site in the default browser.
+Recommends:
+ libgtk-layer-shell0,
+Suggests:
+ curl,
+ ffmpeg,
+ poppler-utils,
+ wl-clipboard,
+ wlrctl,
+ wmctrl,
+ wtype,
+ x11-utils,
+ xdotool,
+Description: Fast Linux desktop launcher and search panel
+ Spotlight opens a centered search panel for applications, settings, files,
+ extension-free browser history and bookmarks, open windows with quick tiling,
+ calculations and conversions, inline devtools, quicklinks, snippets, script
+ commands, emojis, persistent clipboard history, Quick AI, and native D-Bus
+ plugins.

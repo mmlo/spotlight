@@ -1,3 +1,18 @@
+spotlight (2.0.0) unstable; urgency=medium
+
+  * Read browser history and bookmarks directly without a browser extension.
+  * Add Wayland layer-shell overlay loader, multi-backend Window Switcher and
+    tiling (with GNOME Wayland companion extension), Quick AI, inline devtools,
+    quicklinks, dynamic snippets, script commands, emoji picker, File Buffer,
+    persistent SQLite clipboard vault, universal preview pane, live theme
+    tracking, and JSON i18n.
+  * Switch desktop ID to dev.mmlo.Spotlight.desktop and bundle
+    spotlight-shell-plugin and locale files.
+  * Add GitHub Actions CI, harden release workflow and install.sh checksum
+    verification, and add dbus/wmctrl/wlrctl package metadata.
+
+ -- mmlo <https://github.com/mmlo/spotlight>  Sun, 27 Dec 2026 23:47:31 +0000
+
 spotlight (1.1.0) unstable; urgency=medium
 
   * Show the site logo for Google, Grok, ChatGPT, Claude, DeepSeek, Qwen and Gemini.

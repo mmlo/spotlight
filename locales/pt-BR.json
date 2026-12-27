@@ -1,0 +1,660 @@
+{
+  "meta": {
+    "code": "pt-BR",
+    "name": "Português (Brasil)"
+  },
+  "strings": {
+    "search.placeholder": "Buscar apps, arquivos, b navegador, w janelas, > ações, : emoji, ? IA",
+    "search.no_results": "Nenhum resultado",
+    "settings.tooltip": "Configurações do Spotlight",
+    "settings.history": "Buscar no histórico e favoritos do navegador",
+    "settings.recents": "Mostrar apps recentes e aprendizado por busca",
+    "settings.persist_clipboard": "Persistir histórico do Clipboard em disco (0600)",
+    "settings.lite_mode": "Spotlight Lite (economia máxima de CPU/RAM)",
+    "settings.plugins_heading": "Plugins:",
+    "settings.plugin_item": "Plugin: {name}",
+    "settings.save_error": "Não foi possível salvar as preferências.",
+    "portal.shortcut_desc": "Mostrar ou ocultar o Spotlight",
+
+    "mode.actions": "Ações",
+    "mode.buffer": "File Buffer",
+    "mode.command": "Comandos >",
+    "mode.shell": "Shell !",
+    "mode.files": "Arquivos /",
+    "mode.apps": "Apps @",
+    "mode.calc": "Cálculo =",
+    "mode.tags": "Tags #",
+    "mode.clipboard": "Clipboard",
+    "mode.emoji": "Emoji :",
+    "mode.snippets": "Snippets ;",
+    "mode.ai": "Quick AI ?",
+    "mode.windows": "Janelas w",
+    "mode.browser": "Navegador b",
+
+    "kind.application": "Aplicativo",
+    "kind.settings": "Configurações",
+    "kind.folder": "Pasta",
+    "kind.file": "Arquivo",
+    "kind.calculator": "Calculadora",
+    "kind.converter": "Conversor",
+    "kind.web": "Web",
+    "kind.history": "Histórico do navegador",
+    "kind.command": "Comando",
+    "kind.clipboard": "Clipboard",
+    "kind.plugin": "Plugin",
+    "kind.emoji": "Emoji",
+    "kind.devtool": "DevTool",
+    "kind.window": "Janela",
+    "kind.quicklink": "Quicklink",
+    "kind.snippet": "Snippet",
+    "kind.ai": "Quick AI",
+    "kind.script": "Script",
+    "kind.buffer": "File Buffer",
+
+    "footer.count": "Mostrando {current} de {total} opções",
+    "footer.hint": "↓ / PgDn ou rolar para ver mais",
+    "row.in_buffer_hint": "📎 No buffer · Tab ▸",
+    "row.file_actions_hint": "Tab ▸ ações",
+    "row.last_visit_tooltip": "Última visita: {time}",
+
+    "time.format": "%d/%m/%Y às %H:%M:%S",
+    "time.now": "agora",
+    "time.second_singular": "há {n} segundo",
+    "time.second_plural": "há {n} segundos",
+    "time.minute_singular": "há {n} minuto",
+    "time.minute_plural": "há {n} minutos",
+    "time.hour_singular": "há {n} hora",
+    "time.hour_plural": "há {n} horas",
+
+    "recents.spotlight": "Recentes no Spotlight",
+    "recents.gnome": "Recentes no GNOME",
+    "file.recent_app": "Recente ({app})",
+
+    "calc.assign_detail": "Definir {var} = {value} · Enter salva e copia",
+    "calc.empty_hint": "Digite uma expressão, variável (a = 15) ou conversão (10 usd em brl)",
+    "calc.var_saved": "Variável {name} = {value} salva · digite ex: {name} * 3.5",
+    "calc.var_saved_generic": "Variável salva",
+
+    "history.open_title": "Abrir {target}",
+    "history.more_title": "Ver mais",
+    "history.more_detail": "Mais páginas do histórico · Alt+← volta à página anterior",
+    "history.launch_error": "Não foi possível abrir no navegador de origem.",
+    "history.searching": "Buscando no histórico…",
+    "history.busy_close": "histórico em uso; feche o navegador e pressione F5",
+    "history.needs_recovery": "reabra e feche normalmente; depois pressione F5",
+    "history.timed_out": "busca demorada; pressione F5 para tentar de novo",
+    "history.unavailable": "histórico indisponível",
+    "history.profile_unavailable": "perfil ou histórico não encontrado",
+    "history.result_limit": "limite de visitas atingido",
+    "history.prev_page_hint": "Alt+← volta à página anterior",
+    "history.no_visits": "Nenhuma visita ou favorito encontrado nos navegadores detectados.",
+    "browser.disabled_hint": "A busca no histórico do navegador está desativada nas configurações.",
+
+    "actions.context_note": "Ações para “{title}” · Alt+← volta",
+    "actions.volume_set": "Definir volume para {vol}%",
+    "actions.volume_detail": "Áudio do sistema",
+    "actions.sleep_timer": "Suspender computador em {mins} min",
+    "actions.sleep_timer_detail": "Temporizador de suspensão",
+    "actions.add_tag": "Adicionar tag #{tag}",
+    "actions.run_terminal": "Executar “{cmd}” no Terminal",
+    "actions.run_terminal_detail": "Abre o terminal padrão executando este comando",
+    "actions.run_background": "Executar em segundo plano: {cmd}",
+    "actions.run_background_detail": "Executa via sh -c sem abrir janela",
+    "actions.open_with": "Abrir com {app}",
+    "actions.open_app": "Abrir {title}",
+    "actions.copy_pid": "Copiar PID ({pid})",
+    "actions.remove_snippet": "Remover Snippet ;{key}",
+    "actions.remove_quicklink": "Remover Quicklink “{key}”",
+    "actions.press_enter_close": "Pressione Enter para fechar",
+    "actions.copy_suffix": "cópia",
+
+    "emoji.detail": "Emoji · {codepoints} · Enter copia · Shift+Enter cola",
+    "emoji.preview": "{glyph}\n\n{name}\nCódigo Unicode: {codepoints}\nPalavras-chave: {keywords}",
+
+    "devtools.color_detail": "{hsl} · Enter copia {copy}",
+    "devtools.jwt_detail": "JWT decodificado · veja no painel lateral · Enter copia JSON",
+    "devtools.uuid4_detail": "UUID v4 (aleatório) · Enter copia",
+    "devtools.uuid7_detail": "UUID v7 (ordenável por tempo) · Enter copia",
+    "devtools.timestamp_now_detail": "Timestamp Unix atual · {iso} · Enter copia",
+    "devtools.timestamp_now_preview": "Segundos: {secs}\nMilissegundos: {ms}\nUTC: {iso}",
+    "devtools.timestamp_detail": "Unix ({unit}) · UTC {iso} · Enter copia",
+    "devtools.timestamp_preview": "Timestamp: {raw} ({unit})\nLocal: {local}\nISO-8601 UTC: {iso}",
+    "devtools.b64_encode_detail": "Base64 encode · Enter copia",
+    "devtools.b64_encode_preview": "Entrada:\n{input}\n\nBase64:\n{output}",
+    "devtools.b64_decode_detail": "Base64 decode · Enter copia",
+    "devtools.url_encode_detail": "URL encode · Enter copia",
+    "devtools.url_decode_detail": "URL decode · Enter copia",
+    "devtools.port_free_title": "Nenhum processo do usuário ouvindo na porta :{port}",
+    "devtools.port_free_detail": "Porta livre ou pertence a outro usuário/root",
+    "devtools.port_single": "Porta :{port} · ",
+    "devtools.port_multi": "Portas {ports} · ",
+    "devtools.proc_title": "Encerrar {name} (PID {pid})",
+    "devtools.proc_detail": "{ports}{rss} MB RAM · Enter envia SIGTERM · Tab para SIGKILL",
+    "devtools.proc_preview": "Processo: {name}\nPID: {pid}\nMemória RSS: {rss} MB\nPortas: {ports}\nComando:\n{cmd}",
+
+    "windows.searching": "Buscando janelas abertas…",
+    "windows.empty_hint": "Nenhuma janela detectada · execute > Instalar integração de janelas no GNOME se usar Wayland",
+    "windows.empty_generic": "Nenhuma janela aberta encontrada.",
+    "windows.wayland_install_needed": "GNOME Wayland: execute > Instalar integração de janelas no GNOME para habilitar listagem, foco e divisão",
+    "windows.wayland_reload_notice": "GNOME Wayland: extensão de janelas instalada e ativada — encerre a sessão e entre novamente 1 vez para habilitar foco e divisão",
+    "windows.action_unavailable": "Ação de janela indisponível sem integração com o compositor",
+    "windows.workspace": "Workspace {ws}",
+    "windows.detail_hint": "Enter foca · Tab ações",
+    "windows.preview": "Janela: {title}\nAplicativo: {app}\nBackend: {backend}",
+    "windows.preview_ws": "\nWorkspace: {ws}",
+    "windows.preview_pid": "\nPID: {pid}",
+    "windows.fallback_name": "Janela",
+
+    "buffer.empty_hint": "File Buffer vazio · pressione Alt+↑ em qualquer arquivo para adicioná-lo",
+    "buffer.active_note": "File Buffer ({count} itens) · arraste qualquer item para mover todos · Alt+← volta",
+    "buffer.item_detail": "{path} · Alt+↑ remove do buffer · arraste para mover todos",
+
+    "clipboard.pinned_prefix": "Fixado · ",
+    "clipboard.color_detail": "{pin}Cor {hex} · {rgb} · Enter copia · Shift+Enter cola",
+    "clipboard.text_detail": "{pin}Clipboard · {chars} caracteres · Enter copia · Shift+Enter cola",
+    "clipboard.image_title": "Imagem copiada ({w}×{h})",
+    "clipboard.image_detail": "{pin}Imagem no Clipboard · {w}×{h} · Enter copia imagem",
+
+    "quicklinks.detail": "Quicklink ({key}) · {url}",
+    "quicklinks.wiki_url": "https://pt.wikipedia.org/w/index.php?search={query}",
+    "quicklinks.save_title": "Salvar Quicklink “{key}”",
+    "quicklinks.save_preview": "Atalho: {key} <termo>\nURL: {url}",
+    "snippets.detail": "{preview} · Enter copia · Shift+Enter cola",
+    "snippets.date_format": "%d/%m/%Y",
+    "snippets.datetime_format": "%d/%m/%Y %H:%M",
+    "snippets.save_title": "Salvar Snippet “;{key}”",
+    "snippets.save_preview": "Atalho: ;{key}\nTexto: {body}",
+    "snippets.default_name": "Snippet ;{key}",
+
+    "ai.unconfigured": "Não configurado",
+    "ai.system_prompt": "Responda de forma concisa, direta e prática (máximo ~10 linhas). Se envolver comando, coloque em bloco de código.",
+    "ai.setup_help": "Quick AI pronta para uso!\n\nPara ativar:\n• Local (privado/offline): inicie o Ollama (ollama serve && ollama pull llama3.2)\n• Ou defina uma variável de ambiente (ou salve em ~/.config/spotlight/ai.env com chmod 600):\n  GEMINI_API_KEY, OPENAI_API_KEY ou ANTHROPIC_API_KEY\n\nDica: use {clipboard} na pergunta para incluir o texto copiado.",
+    "ai.curl_error": "Falha ao executar curl para Quick AI.",
+    "ai.no_response": "Nenhuma resposta recebida. Verifique o Ollama ou a chave de API configurada.",
+    "ai.connecting": "Conectando…",
+    "ai.querying": "Consultando Quick AI…",
+    "ai.streaming_meta": "{label} · gerando…",
+    "ai.done_meta": "{label} · Enter copia · Tab código",
+    "ai.streaming_title": "Gerando resposta da Quick AI…",
+    "ai.copy_title": "Copiar resposta da Quick AI",
+    "ai.copy_detail": "{label} · Enter copia · Tab copiar bloco de código",
+    "ai.ask_title": "Perguntar à Quick AI: {prompt}",
+    "ai.ask_detail": "Enter envia para Ollama local ou Gemini/OpenAI/Claude (BYOK) · suporta {clipboard}",
+    "ai.empty_hint": "Digite sua pergunta (? como extrair tar.zst · use {clipboard} para contexto)",
+
+    "scripts.not_found": "Script não encontrado: {path}",
+    "scripts.spawn_error": "Falha ao iniciar processo do script.",
+    "scripts.timeout": "Script excedeu o tempo limite (10s).",
+    "scripts.read_error": "Erro ao ler saída do script.",
+    "scripts.truncated": "\n… [saída truncada]",
+    "scripts.running": "Executando script…",
+    "scripts.output_meta": "Saída do Script",
+    "scripts.error_meta": "Erro do Script",
+    "scripts.done_empty": "Script concluído sem saída.",
+    "scripts.failed_empty": "Script falhou sem saída.",
+    "scripts.copy_output_title": "Copiar saída: {summary}",
+    "scripts.copy_output_detail": "Script concluído · Enter copia saída completa",
+    "scripts.preview_default": "Script Command ({mode})\nArquivo: {path}\n{desc}",
+    "scripts.preview_run_hint": "Pressione Enter para executar o script.",
+    "scripts.shell_empty_hint": "Nenhum plugin/script de shell ativo (~/.local/share/spotlight/scripts/)",
+    "scripts.shell_type_hint": "Digite para buscar comandos (!)",
+    "scripts.sample_title": "Status do Sistema",
+    "scripts.sample_desc": "Mostra kernel, uptime e memória livre",
+
+    "preview.video_loop": "Vídeo · Sem áudio (loop)",
+    "preview.loading_text": "{size} · Carregando texto…",
+    "preview.loading": "Carregando…",
+    "preview.text_unavailable": "(Prévia textual indisponível para este arquivo)",
+    "preview.document": "Documento / Código",
+    "preview.document_sized": "{size} · Documento / Código",
+    "preview.folder_loading_meta": "Pasta · Lendo conteúdo…",
+    "preview.folder_loading": "Carregando pasta…",
+    "preview.folder_no_perm": "(Sem permissão para listar)",
+    "preview.folder_meta_singular": "Pasta · {count} item",
+    "preview.folder_meta_plural": "Pasta · {count} itens",
+    "preview.folder_empty": "(Pasta vazia)",
+    "preview.folder_more": "… e mais {count} itens",
+    "preview.pdf_loading": "{size} · Renderizando PDF…",
+    "preview.pdf_meta": "PDF · Página 1",
+    "preview.pdf_meta_sized": "{size} · PDF (Página 1)",
+    "preview.pdf_fallback": "Arquivo PDF\n{path}\n\n(Instale poppler-utils / pdftoppm para prévia da página 1)",
+    "preview.image": "Imagem",
+    "preview.loading_preview": "Carregando preview…",
+
+    "shell.default_desc": "Comando shell",
+    "shell.action_confirm_run": "Confirmar e executar",
+    "shell.action_run": "Executar comando",
+    "shell.action_copy": "Copiar comando",
+    "shell.confirm_prompt": "Executar \"{name}\"? [s/N]",
+    "shell.cancelled": "Cancelado."
+  },
+  "triggers": {
+    "mode_windows": ["w", "win", "windows", "janelas", "janela"],
+    "mode_browser": ["b", "hist", "history", "historico", "bookmarks", "favoritos"],
+    "mode_clipboard": ["clip", "clipboard"],
+    "mode_buffer": ["buffer", "bandeja"],
+    "cmd_port": ["port ", "porta "],
+    "cmd_kill": ["kill ", "ps ", "matar "],
+    "cmd_sleep": ["sleep in ", "sleep em ", "suspender em "],
+    "unit_connectors": ["to", "in", "em", "para"],
+    "pct_connectors": ["of", "de"]
+  },
+  "actions": {
+    "windows.list": {
+      "title": "Janelas abertas (Window Walker)",
+      "detail": "Lista e foca janelas abertas em todos os workspaces (atalho: w )",
+      "keywords": "janelas windows alternar alt tab focar"
+    },
+    "browser.list": {
+      "title": "Histórico e Favoritos do Navegador (b )",
+      "detail": "Busca páginas visitadas e favoritos nos navegadores instalados sem extensões",
+      "keywords": "navegador historico favoritos browser web chrome firefox brave"
+    },
+    "tile.left": {
+      "title": "Metade esquerda (Tile Left)",
+      "detail": "Posiciona a janela ativa na metade esquerda da tela",
+      "keywords": "tile metade esquerda janela left split"
+    },
+    "tile.right": {
+      "title": "Metade direita (Tile Right)",
+      "detail": "Posiciona a janela ativa na metade direita da tela",
+      "keywords": "tile metade direita janela right split"
+    },
+    "tile.maximize": {
+      "title": "Maximizar janela",
+      "detail": "Maximiza a janela ativa na área de trabalho",
+      "keywords": "maximizar janela maximize tela cheia"
+    },
+    "tile.center": {
+      "title": "Centralizar janela",
+      "detail": "Centraliza a janela ativa com tamanho confortável",
+      "keywords": "centralizar janela center"
+    },
+    "windows.install_gnome_ext": {
+      "title": "Instalar integração de janelas no GNOME",
+      "detail": "Instala a extensão local opcional para foco/tiling nativo no GNOME Wayland",
+      "keywords": "gnome extensao janelas tiling wayland instalar"
+    },
+    "emoji.list": {
+      "title": "Seletor de Emojis (:)",
+      "detail": "Busca emojis e símbolos em português e inglês",
+      "keywords": "emoji simbolos icones figurinha"
+    },
+    "snippets.list": {
+      "title": "Snippets dinâmicos (;)",
+      "detail": "Expande modelos com {date}, {clipboard} e {uuid}",
+      "keywords": "snippets modelos textos expansao"
+    },
+    "ai.open": {
+      "title": "Quick AI (?)",
+      "detail": "Pergunte à IA local (Ollama) ou na nuvem direto no painel lateral",
+      "keywords": "ai ia ollama gemini openai claude perguntar"
+    },
+    "buffer.open": {
+      "title": "Abrir File Buffer (Alt+↓)",
+      "detail": "Ações em lote (ZIP, copiar, lixeira, arrastar juntos) nos arquivos marcados",
+      "keywords": "buffer bandeja arquivos lote zip"
+    },
+    "scripts.create_sample": {
+      "title": "Criar Script Command de exemplo",
+      "detail": "Cria ~/.local/share/spotlight/scripts/system-status.sh pronto para !status",
+      "keywords": "script comando exemplo criar raycast status"
+    },
+    "terminal.open": {
+      "title": "Abrir Terminal",
+      "detail": "Abre o emulador de terminal na pasta inicial",
+      "keywords": "terminal shell console bash zsh ptyxis"
+    },
+    "theme.dark": {
+      "title": "Modo escuro",
+      "detail": "Ativa a aparência escura do desktop",
+      "keywords": "modo escuro dark mode tema noite"
+    },
+    "theme.light": {
+      "title": "Modo claro",
+      "detail": "Ativa a aparência clara do desktop",
+      "keywords": "modo claro light mode tema dia"
+    },
+    "wifi.on": {
+      "title": "Wi-Fi ativar",
+      "detail": "Liga o adaptador Wi-Fi via NetworkManager",
+      "keywords": "wifi on ligar ativar rede"
+    },
+    "wifi.off": {
+      "title": "Wi-Fi desativar",
+      "detail": "Desliga o adaptador Wi-Fi via NetworkManager",
+      "keywords": "wifi off desligar desativar rede"
+    },
+    "audio.mute": {
+      "title": "Silenciar áudio (Mute)",
+      "detail": "Alterna mudo na saída de áudio padrão",
+      "keywords": "mudo mute silencio audio volume"
+    },
+    "audio.vol30": {
+      "title": "Volume 30%",
+      "detail": "Ajusta o volume padrão para 30%",
+      "keywords": "volume 30 som audio"
+    },
+    "system.lock": {
+      "title": "Bloquear tela",
+      "detail": "Bloqueia a sessão atual do usuário",
+      "keywords": "bloquear lock screen tela"
+    },
+    "system.sleep": {
+      "title": "Suspender agora (Sleep)",
+      "detail": "Coloca o computador em suspensão",
+      "keywords": "sleep suspender dormir standby"
+    },
+    "sleep.cancel": {
+      "title": "Cancelar suspensão agendada",
+      "detail": "Cancela o temporizador de suspensão pendente",
+      "keywords": "cancelar suspender sleep timer abortar"
+    },
+    "clipboard.list": {
+      "title": "Histórico do Clipboard",
+      "detail": "Lista os últimos textos, cores e imagens copiados",
+      "keywords": "clipboard copiar colar historico area transferencia"
+    },
+    "clipboard.clear": {
+      "title": "Limpar histórico do Clipboard",
+      "detail": "Remove itens salvos no histórico do Clipboard",
+      "keywords": "limpar clipboard apagar historico"
+    },
+    "index.reindex": {
+      "title": "Reindexar arquivos agora",
+      "detail": "Atualiza o índice incremental SQLite em segundo plano",
+      "keywords": "reindexar arquivos atualizar indice"
+    },
+    "calc.rates": {
+      "title": "Atualizar cotações de moedas",
+      "detail": "Baixa taxas recentes em cache local",
+      "keywords": "moedas dolar euro cambio cotacao"
+    },
+    "ctx.file.open": {
+      "title": "Abrir",
+      "detail": "",
+      "keywords": "abrir open executar"
+    },
+    "ctx.file.terminal": {
+      "title": "Terminal aqui",
+      "detail": "",
+      "keywords": "terminal aqui abrir pasta shell console"
+    },
+    "ctx.file.copy_path": {
+      "title": "Copiar caminho",
+      "detail": "",
+      "keywords": "copiar caminho path copy"
+    },
+    "ctx.file.buffer": {
+      "title": "Adicionar / Remover do File Buffer (Alt+↑)",
+      "detail": "",
+      "keywords": "buffer bandeja adicionar remover anexar lote"
+    },
+    "ctx.file.reveal": {
+      "title": "Revelar na pasta",
+      "detail": "",
+      "keywords": "revelar mostrar pasta finder files nautilus"
+    },
+    "ctx.file.duplicate": {
+      "title": "Duplicar",
+      "detail": "",
+      "keywords": "duplicar duplicate copia"
+    },
+    "ctx.file.trash": {
+      "title": "Mover para Lixeira",
+      "detail": "",
+      "keywords": "lixeira apagar remover trash delete"
+    },
+    "ctx.web.open": {
+      "title": "Abrir no navegador",
+      "detail": "",
+      "keywords": "abrir navegador url link"
+    },
+    "ctx.web.copy": {
+      "title": "Copiar URL",
+      "detail": "",
+      "keywords": "copiar link url copy"
+    },
+    "ctx.win.focus": {
+      "title": "Focar janela",
+      "detail": "",
+      "keywords": "focar focus abrir"
+    },
+    "ctx.win.close": {
+      "title": "Fechar janela",
+      "detail": "",
+      "keywords": "fechar close matar"
+    },
+    "ctx.clip.paste": {
+      "title": "Colar direto na janela ativa (Shift+Enter)",
+      "detail": "",
+      "keywords": "colar paste direto"
+    },
+    "ctx.clip.pin": {
+      "title": "Fixar item no topo (Pin)",
+      "detail": "",
+      "keywords": "pin fixar favorito"
+    },
+    "ctx.clip.unpin": {
+      "title": "Desafixar item",
+      "detail": "",
+      "keywords": "desafixar remover pin"
+    },
+    "ctx.clip.delete": {
+      "title": "Remover do histórico",
+      "detail": "",
+      "keywords": "remover apagar deletar remove"
+    },
+    "ctx.proc.sigkill": {
+      "title": "Forçar encerramento (SIGKILL -9)",
+      "detail": "",
+      "keywords": "sigkill kill -9 forcar matar"
+    },
+    "ctx.dev.copy": {
+      "title": "Copiar resultado",
+      "detail": "",
+      "keywords": "copiar copy resultado"
+    },
+    "ctx.ai.copy_code": {
+      "title": "Copiar primeiro bloco de código",
+      "detail": "",
+      "keywords": "codigo code bloco copiar"
+    },
+    "ctx.ai.copy_all": {
+      "title": "Copiar resposta completa",
+      "detail": "",
+      "keywords": "copiar resposta texto"
+    },
+    "buf.open_all": {
+      "title": "Abrir todos ({n} itens)",
+      "detail": "Abre cada arquivo/pasta do buffer com o app padrão",
+      "keywords": "abrir todos open all"
+    },
+    "buf.zip": {
+      "title": "Compactar {n} itens em .zip",
+      "detail": "Cria Spotlight-Buffer-<data>.zip em Downloads e revela na pasta",
+      "keywords": "compactar zip comprimir arquivo"
+    },
+    "buf.copy_paths": {
+      "title": "Copiar todos os caminhos ({n})",
+      "detail": "Copia os caminhos completos separados por quebra de linha",
+      "keywords": "copiar caminhos paths copy"
+    },
+    "buf.copy_downloads": {
+      "title": "Copiar {n} itens para Downloads",
+      "detail": "Copia os arquivos do buffer para a pasta Downloads",
+      "keywords": "copiar downloads pasta"
+    },
+    "buf.trash_all": {
+      "title": "Mover {n} itens para a Lixeira",
+      "detail": "Envia todos os arquivos/pastas do buffer para a Lixeira",
+      "keywords": "lixeira apagar remover trash"
+    },
+    "buf.clear": {
+      "title": "Limpar File Buffer",
+      "detail": "Remove todos os itens da bandeja (Alt+Backspace)",
+      "keywords": "limpar clear esvaziar"
+    }
+  },
+  "default_snippets": [
+    { "key": "data", "name": "Data atual (DD/MM/AAAA)", "template": "{date}" },
+    { "key": "iso", "name": "Data ISO-8601 (AAAA-MM-DD)", "template": "{iso}" },
+    { "key": "hora", "name": "Hora atual (HH:MM)", "template": "{time}" },
+    { "key": "agora", "name": "Data e hora completa", "template": "{datetime}" },
+    { "key": "uuid", "name": "Novo UUID v4", "template": "{uuid}" },
+    { "key": "clip", "name": "Citar conteúdo do Clipboard", "template": "> {clipboard}" }
+  ],
+  "emojis": [
+    { "glyph": "😀", "name": "Sorriso", "keywords": "sorriso feliz alegria" },
+    { "glyph": "😂", "name": "Rindo muito", "keywords": "risada rindo kkk gargalhada" },
+    { "glyph": "🤣", "name": "Rolando de rir", "keywords": "rindo muito kkk risada" },
+    { "glyph": "😊", "name": "Sorrindo corado", "keywords": "sorriso simpatico fofo" },
+    { "glyph": "😍", "name": "Apaixonado", "keywords": "amor coracao apaixonado" },
+    { "glyph": "🤩", "name": "Deslumbrado", "keywords": "estrela incrivel uau" },
+    { "glyph": "😎", "name": "Estiloso / Óculos", "keywords": "oculos legal top" },
+    { "glyph": "🤔", "name": "Pensando", "keywords": "pensando duvida ideia" },
+    { "glyph": "🫡", "name": "Continência", "keywords": "continencia entendido sim senhor" },
+    { "glyph": "😅", "name": "Sorriso nervoso", "keywords": "suor nervoso alivio ufa" },
+    { "glyph": "😭", "name": "Chorando", "keywords": "choro triste lagrima" },
+    { "glyph": "😡", "name": "Bravo / Raiva", "keywords": "raiva bravo furioso" },
+    { "glyph": "🤯", "name": "Mente explodindo", "keywords": "explosao chocante uau" },
+    { "glyph": "🥳", "name": "Festa / Comemoração", "keywords": "festa parabens aniversario comemoracao" },
+    { "glyph": "😴", "name": "Dormindo / Sono", "keywords": "sono dormir cansado" },
+    { "glyph": "🤓", "name": "Nerd / Dev", "keywords": "oculos programador" },
+    { "glyph": "🧐", "name": "Investigando", "keywords": "monoculo investigar analisar inspecionar" },
+    { "glyph": "😬", "name": "Sem graça", "keywords": "tenso eita" },
+    { "glyph": "🙏", "name": "Obrigado / Por favor", "keywords": "obrigado grato gratidao amem" },
+    { "glyph": "👍", "name": "Polegar para cima", "keywords": "sim joinha aprovado" },
+    { "glyph": "👎", "name": "Polegar para baixo", "keywords": "nao reprovado" },
+    { "glyph": "👏", "name": "Palmas", "keywords": "palmas aplausos parabens" },
+    { "glyph": "🙌", "name": "Mãos para cima", "keywords": "comemorar viva celebrar" },
+    { "glyph": "🤝", "name": "Aperto de mão", "keywords": "acordo parceria combinado fechado" },
+    { "glyph": "💪", "name": "Força / Músculo", "keywords": "forca foco treino bora" },
+    { "glyph": "👋", "name": "Tchau / Oi", "keywords": "oi ola tchau aceno" },
+    { "glyph": "✌️", "name": "Paz / Vitória", "keywords": "paz vitoria" },
+    { "glyph": "🤞", "name": "Dedos cruzados", "keywords": "sorte torcendo" },
+    { "glyph": "👀", "name": "Olhos / De olho", "keywords": "olhos olhando vendo conferir" },
+    { "glyph": "🧠", "name": "Cérebro", "keywords": "cerebro mente inteligencia pensar" },
+    { "glyph": "❤️", "name": "Coração vermelho", "keywords": "coracao amor vermelho" },
+    { "glyph": "🧡", "name": "Coração laranja", "keywords": "coracao laranja" },
+    { "glyph": "💛", "name": "Coração amarelo", "keywords": "coracao amarelo" },
+    { "glyph": "💚", "name": "Coração verde", "keywords": "coracao verde" },
+    { "glyph": "💙", "name": "Coração azul", "keywords": "coracao azul" },
+    { "glyph": "💜", "name": "Coração roxo", "keywords": "coracao roxo" },
+    { "glyph": "🖤", "name": "Coração preto", "keywords": "coracao preto" },
+    { "glyph": "🔥", "name": "Fogo", "keywords": "fogo chama quente top incrivel" },
+    { "glyph": "✨", "name": "Brilhos / Magia", "keywords": "brilho magia novo" },
+    { "glyph": "⭐", "name": "Estrela", "keywords": "estrela favorito destaque" },
+    { "glyph": "🌟", "name": "Estrela brilhante", "keywords": "estrela brilhante destaque" },
+    { "glyph": "⚡", "name": "Raio / Rápido", "keywords": "raio rapido energia performance" },
+    { "glyph": "💥", "name": "Explosão", "keywords": "explosao impacto" },
+    { "glyph": "💯", "name": "100 / Perfeito", "keywords": "cem perfeito nota dez" },
+    { "glyph": "🎉", "name": "Confete / Sucesso", "keywords": "festa confete lancamento sucesso" },
+    { "glyph": "🏆", "name": "Troféu", "keywords": "trofeu campeao vitoria premio" },
+    { "glyph": "🎯", "name": "Alvo / Meta", "keywords": "alvo meta objetivo foco" },
+    { "glyph": "🚀", "name": "Foguete / Deploy", "keywords": "foguete lancar rapido" },
+    { "glyph": "✅", "name": "Check / Concluído", "keywords": "feito concluido aprovado verde" },
+    { "glyph": "❌", "name": "Erro / X vermelho", "keywords": "erro nao cancelado falhou" },
+    { "glyph": "⚠️", "name": "Alerta / Aviso", "keywords": "alerta aviso cuidado atencao" },
+    { "glyph": "🚫", "name": "Proibido / Bloqueado", "keywords": "proibido bloqueado" },
+    { "glyph": "❓", "name": "Interrogação / Dúvida", "keywords": "duvida pergunta interrogacao" },
+    { "glyph": "❗", "name": "Exclamação / Importante", "keywords": "importante atencao exclamacao" },
+    { "glyph": "ℹ️", "name": "Informação", "keywords": "informacao nota" },
+    { "glyph": "🔴", "name": "Círculo vermelho", "keywords": "vermelho erro gravando" },
+    { "glyph": "🟡", "name": "Círculo amarelo", "keywords": "amarelo pendente alerta" },
+    { "glyph": "🟢", "name": "Círculo verde", "keywords": "verde ativo" },
+    { "glyph": "🔵", "name": "Círculo azul", "keywords": "azul" },
+    { "glyph": "🟣", "name": "Círculo roxo", "keywords": "roxo" },
+    { "glyph": "⚫", "name": "Círculo preto", "keywords": "preto" },
+    { "glyph": "⚪", "name": "Círculo branco", "keywords": "branco" },
+    { "glyph": "💻", "name": "Notebook / Computador", "keywords": "computador notebook codigo" },
+    { "glyph": "🖥️", "name": "Monitor / Desktop", "keywords": "monitor tela" },
+    { "glyph": "⌨️", "name": "Teclado", "keywords": "teclado digitar atalho" },
+    { "glyph": "🖱️", "name": "Mouse", "keywords": "clique" },
+    { "glyph": "📱", "name": "Celular / Mobile", "keywords": "celular telefone" },
+    { "glyph": "🐛", "name": "Bug / Inseto", "keywords": "inseto erro" },
+    { "glyph": "🔧", "name": "Chave inglesa / Fix", "keywords": "ferramenta ajuste" },
+    { "glyph": "🛠️", "name": "Ferramentas / Build", "keywords": "ferramentas manutencao" },
+    { "glyph": "⚙️", "name": "Engrenagem / Config", "keywords": "engrenagem configuracao" },
+    { "glyph": "📦", "name": "Pacote / Package", "keywords": "pacote caixa" },
+    { "glyph": "🧪", "name": "Tubo de ensaio / Teste", "keywords": "teste experimento" },
+    { "glyph": "🔒", "name": "Cadeado fechado / Seguro", "keywords": "cadeado seguranca senha" },
+    { "glyph": "🔓", "name": "Cadeado aberto", "keywords": "desbloqueado aberto" },
+    { "glyph": "🔑", "name": "Chave / API Key", "keywords": "chave acesso" },
+    { "glyph": "🛡️", "name": "Escudo / Proteção", "keywords": "escudo seguranca protecao" },
+    { "glyph": "🔍", "name": "Lupa / Buscar", "keywords": "lupa busca procurar" },
+    { "glyph": "📌", "name": "Alfinete / Fixar", "keywords": "fixar alfinete importante" },
+    { "glyph": "📎", "name": "Clipe / Anexo", "keywords": "clipe anexo arquivo" },
+    { "glyph": "📁", "name": "Pasta / Diretório", "keywords": "pasta diretorio arquivos" },
+    { "glyph": "📄", "name": "Documento / Arquivo", "keywords": "documento arquivo pagina" },
+    { "glyph": "📝", "name": "Nota / Editar", "keywords": "nota texto editar" },
+    { "glyph": "📋", "name": "Prancheta / Clipboard", "keywords": "prancheta copiar colar lista" },
+    { "glyph": "📊", "name": "Gráfico / Métricas", "keywords": "grafico dados metricas" },
+    { "glyph": "📈", "name": "Crescimento / Alta", "keywords": "crescimento subindo" },
+    { "glyph": "📉", "name": "Queda / Baixa", "keywords": "queda descendo" },
+    { "glyph": "🔗", "name": "Link / Elo", "keywords": "elo conectar" },
+    { "glyph": "🌐", "name": "Globo / Web", "keywords": "rede globo site" },
+    { "glyph": "☁️", "name": "Nuvem / Cloud", "keywords": "nuvem servidor" },
+    { "glyph": "🤖", "name": "Robô / IA", "keywords": "robo ia automacao agente" },
+    { "glyph": "💡", "name": "Lâmpada / Ideia", "keywords": "ideia dica lampada" },
+    { "glyph": "⏰", "name": "Despertador / Alarme", "keywords": "alarme relogio tempo prazo" },
+    { "glyph": "⏱️", "name": "Cronômetro", "keywords": "cronometro velocidade tempo" },
+    { "glyph": "📅", "name": "Calendário / Data", "keywords": "calendario data agenda evento" },
+    { "glyph": "📧", "name": "E-mail", "keywords": "correio mensagem" },
+    { "glyph": "💬", "name": "Balão de fala / Chat", "keywords": "comentario mensagem conversa" },
+    { "glyph": "🔔", "name": "Sino / Notificação", "keywords": "sino notificacao alerta" },
+    { "glyph": "🔕", "name": "Silenciado / Mute", "keywords": "mudo silencio sem som" },
+    { "glyph": "🔊", "name": "Volume alto", "keywords": "som audio volume" },
+    { "glyph": "🎵", "name": "Música", "keywords": "musica nota" },
+    { "glyph": "🎬", "name": "Vídeo / Claquete", "keywords": "video filme gravacao" },
+    { "glyph": "🖼️", "name": "Imagem / Quadro", "keywords": "imagem foto quadro" },
+    { "glyph": "🎨", "name": "Paleta / Design", "keywords": "arte cor paleta" },
+    { "glyph": "🗑️", "name": "Lixeira / Apagar", "keywords": "lixeira apagar deletar remover" },
+    { "glyph": "♻️", "name": "Reciclar / Refatorar", "keywords": "reciclar refatorar limpar atualizar" },
+    { "glyph": "💰", "name": "Saco de dinheiro", "keywords": "dinheiro grana preco custo" },
+    { "glyph": "💸", "name": "Dinheiro voando", "keywords": "gasto pagamento pagar pix boleto" },
+    { "glyph": "💳", "name": "Cartão de crédito", "keywords": "cartao credito pagamento" },
+    { "glyph": "☕", "name": "Café", "keywords": "cafe pausa manha" },
+    { "glyph": "🍕", "name": "Pizza", "keywords": "comida fome" },
+    { "glyph": "🍺", "name": "Cerveja", "keywords": "cerveja happy hour" },
+    { "glyph": "🇧🇷", "name": "Bandeira do Brasil", "keywords": "brasil bandeira" },
+    { "glyph": "🇺🇸", "name": "Bandeira dos EUA", "keywords": "eua estados unidos" },
+    { "glyph": "🌞", "name": "Sol / Dia", "keywords": "sol dia claro" },
+    { "glyph": "🌙", "name": "Lua / Noite", "keywords": "lua noite escuro" },
+    { "glyph": "🌧️", "name": "Chuva", "keywords": "chuva tempo clima" },
+    { "glyph": "🌈", "name": "Arco-íris", "keywords": "arco iris cores" },
+    { "glyph": "🏠", "name": "Casa / Home", "keywords": "casa inicio" },
+    { "glyph": "🚗", "name": "Carro", "keywords": "carro veiculo transito" },
+    { "glyph": "✈️", "name": "Avião / Viagem", "keywords": "aviao viagem voo" },
+    { "glyph": "→", "name": "Seta direita", "keywords": "seta direita" },
+    { "glyph": "←", "name": "Seta esquerda", "keywords": "seta esquerda" },
+    { "glyph": "↑", "name": "Seta cima", "keywords": "seta cima" },
+    { "glyph": "↓", "name": "Seta baixo", "keywords": "seta baixo" },
+    { "glyph": "↔", "name": "Seta dupla", "keywords": "seta dupla bidirecional" },
+    { "glyph": "⇒", "name": "Implica (seta dupla)", "keywords": "implica seta matematica" },
+    { "glyph": "•", "name": "Bullet / Marcador", "keywords": "ponto lista marcador" },
+    { "glyph": "—", "name": "Travessão (Em Dash)", "keywords": "travessao traco" },
+    { "glyph": "…", "name": "Reticências", "keywords": "reticencias tres pontos" },
+    { "glyph": "⌘", "name": "Tecla Command", "keywords": "tecla" },
+    { "glyph": "⌥", "name": "Tecla Option / Alt", "keywords": "tecla" },
+    { "glyph": "⇧", "name": "Tecla Shift", "keywords": "tecla" },
+    { "glyph": "⏎", "name": "Tecla Enter", "keywords": "tecla" },
+    { "glyph": "°", "name": "Grau", "keywords": "grau temperatura" },
+    { "glyph": "±", "name": "Mais ou menos", "keywords": "mais menos matematica" },
+    { "glyph": "×", "name": "Multiplicação", "keywords": "vezes multiplicacao matematica" },
+    { "glyph": "÷", "name": "Divisão", "keywords": "divisao matematica" },
+    { "glyph": "≠", "name": "Diferente", "keywords": "diferente matematica" },
+    { "glyph": "≈", "name": "Aproximadamente", "keywords": "aproximado quase" },
+    { "glyph": "≤", "name": "Menor ou igual", "keywords": "menor igual matematica" },
+    { "glyph": "≥", "name": "Maior ou igual", "keywords": "maior igual matematica" },
+    { "glyph": "∞", "name": "Infinito", "keywords": "infinito matematica" },
+    { "glyph": "π", "name": "Pi", "keywords": "matematica numero" },
+    { "glyph": "√", "name": "Raiz quadrada", "keywords": "raiz matematica" },
+    { "glyph": "©", "name": "Copyright", "keywords": "direitos autorais" },
+    { "glyph": "®", "name": "Marca registrada", "keywords": "registrada marca" },
+    { "glyph": "™", "name": "Trademark", "keywords": "marca" },
+    { "glyph": "€", "name": "Euro", "keywords": "moeda dinheiro" },
+    { "glyph": "£", "name": "Libra esterlina", "keywords": "libra moeda" },
+    { "glyph": "₿", "name": "Bitcoin", "keywords": "cripto moeda" }
+  ]
+}

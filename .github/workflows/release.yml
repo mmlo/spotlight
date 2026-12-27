@@ -16,7 +16,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -35,7 +35,7 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       short_sha: ${{ steps.meta.outputs.short_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.inputs.ref || github.sha }}
           fetch-depth: 0
@@ -88,13 +88,13 @@ jobs:
         run: |
           apt-get update
           apt-get install -y ca-certificates git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Build the Debian package
         run: |
           set -euo pipefail
-          apt-get install -y build-essential debhelper pkg-config libgtk-3-dev libgdk-pixbuf-2.0-dev rustc cargo
+          apt-get install -y build-essential debhelper pkg-config libgtk-3-dev libgdk-pixbuf-2.0-dev rustc cargo dbus
           version="${{ needs.prepare.outputs.version }}"
           base_version="${{ needs.prepare.outputs.base_version }}"
           if [ "$version" != "$base_version" ]; then
@@ -111,7 +111,7 @@ jobs:
           mkdir -p /tmp/out
           find .. -maxdepth 1 -type f -name 'spotlight_*.deb' ! -name '*dbgsym*' ! -name '*-dbg_*' -exec cp {} /tmp/out/ \;
           test "$(find /tmp/out -name '*.deb' | wc -l)" = 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: debian
           path: /tmp/out/*.deb
@@ -126,14 +126,14 @@ jobs:
       - name: Install git
         run: |
           dnf install -y git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Build the Fedora package
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          dnf install -y cargo rust gcc gtk3-devel gdk-pixbuf2-devel pkgconf rpm-build
+          dnf install -y cargo rust gcc gtk3-devel gdk-pixbuf2-devel pkgconf rpm-build dbus-daemon
           version="${{ needs.prepare.outputs.version }}"
           sed -i "s/^Version:.*/Version:        ${version}/" fedora/spotlight.spec
           mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
@@ -144,7 +144,7 @@ jobs:
           find /tmp/rpm/RPMS -type f -name "spotlight-${version}-*.rpm" ! -name '*debug*' -exec cp {} /tmp/upload/ \;
           test "$(find /tmp/upload -name '*.rpm' | wc -l)" = 1
           basename "$(find /tmp/upload -name '*.rpm')" | grep -q '\.fc'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fedora
           path: /tmp/upload/*.rpm
@@ -160,7 +160,7 @@ jobs:
         run: |
           zypper --non-interactive --gpg-auto-import-keys refresh
           zypper --non-interactive --gpg-auto-import-keys install git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Build the openSUSE package
@@ -170,7 +170,7 @@ jobs:
           # Installing git pulls busybox-gawk. rpm-build needs gawk, so the
           # solver has to replace that package instead of stopping.
           zypper --non-interactive --gpg-auto-import-keys install --force-resolution \
-            tar gzip findutils gcc make pkgconf cargo rust gtk3-devel gdk-pixbuf-devel rpm-build
+            tar gzip findutils gcc make pkgconf cargo rust gtk3-devel gdk-pixbuf-devel rpm-build dbus-1
           version="${{ needs.prepare.outputs.version }}"
           # The tagged spec requires the Fedora package name gtk3.
           # openSUSE ships that library as libgtk-3-0.
@@ -179,6 +179,7 @@ jobs:
           sed -i \
             -e "s/^Version:.*/Version:        ${version}/" \
             -e 's/^Requires:[[:space:]]*gtk3$/Requires:       libgtk-3-0/' \
+            -e 's/^Recommends:[[:space:]]*gtk-layer-shell$/Recommends:     libgtk-layer-shell0/' \
             -e 's/^BuildRequires:[[:space:]]*gdk-pixbuf2-devel$/BuildRequires:  gdk-pixbuf-devel/' \
             fedora/spotlight.spec
           mkdir -p /tmp/rpm/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
@@ -193,7 +194,7 @@ jobs:
           find /tmp/rpm/RPMS -type f -name "spotlight-${version}-*.rpm" ! -name '*debug*' -exec cp {} /tmp/upload/ \;
           test "$(find /tmp/upload -name '*.rpm' | wc -l)" -eq 1
           basename "$(find /tmp/upload -name '*.rpm')" | grep -q '\.opensuse\.'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: opensuse
           path: /tmp/upload/*.rpm
@@ -209,8 +210,8 @@ jobs:
         run: |
           set -euo pipefail
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm --needed git base-devel rust gtk3 gdk-pixbuf2 pkgconf
-      - uses: actions/checkout@v4
+          pacman -Syu --noconfirm --needed git base-devel rust gtk3 gdk-pixbuf2 pkgconf dbus
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
       - name: Build the Arch package
@@ -224,16 +225,18 @@ jobs:
           git archive --format=tar.gz --prefix="spotlight-${version}/" \
             -o "$work/spotlight-${version}.tar.gz" HEAD
           cp arch/PKGBUILD "$work/PKGBUILD"
+          pkg_sha=$(sha256sum "$work/spotlight-${version}.tar.gz" | awk '{print $1}')
           sed -i \
             -e "s|^pkgver=.*|pkgver=${version}|" \
             -e 's|^source=.*|source=("spotlight-'"${version}"'.tar.gz")|' \
+            -e "s|^sha256sums=.*|sha256sums=('${pkg_sha}')|" \
             "$work/PKGBUILD"
           useradd --create-home builder
           chown -R builder "$work" /tmp/out
           (cd "$work" && runuser -u builder -- env PKGDEST=/tmp/out makepkg --noconfirm)
           find /tmp/out -name 'spotlight-*.pkg.tar.zst' ! -name '*-debug-*' -exec cp {} /tmp/upload/ \;
           test "$(find /tmp/upload -name '*.pkg.tar.zst' | wc -l)" = 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: arch
           path: /tmp/upload/*.pkg.tar.zst
@@ -242,11 +245,13 @@ jobs:
   publish:
     needs: [prepare, debian, fedora, arch, opensuse]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
       - name: Publish one release with every package
@@ -255,6 +260,8 @@ jobs:
           SHA: ${{ needs.prepare.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
           set -euo pipefail
           rpm=$(find dist/fedora -type f -name '*.rpm' ! -name '*debug*' ! -name '*.src.rpm')
@@ -271,33 +278,59 @@ jobs:
           test "$(wc -l <<< "$pkg")" -eq 1
           basename "$rpm" | grep -q '\.fc'
           basename "$suse" | grep -q '\.opensuse\.'
+
+          mkdir -p dist/release
+          cp "$rpm" "$suse" "$deb" "$pkg" dist/release/
+          (cd dist/release && sha256sum "$(basename "$rpm")" "$(basename "$suse")" "$(basename "$deb")" "$(basename "$pkg")" > SHA256SUMS)
+
+          assets=(
+            "dist/release/$(basename "$rpm")"
+            "dist/release/$(basename "$suse")"
+            "dist/release/$(basename "$deb")"
+            "dist/release/$(basename "$pkg")"
+            "dist/release/SHA256SUMS"
+          )
+
+          if [ -n "${GPG_PRIVATE_KEY:-}" ]; then
+            printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
+            if [ -n "${GPG_PASSPHRASE:-}" ]; then
+              printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign dist/release/SHA256SUMS
+            else
+              gpg --batch --yes --armor --detach-sign dist/release/SHA256SUMS
+            fi
+            assets+=("dist/release/SHA256SUMS.asc")
+          fi
+
           tag="v${VERSION}"
           python3 - "$VERSION" "$(basename "$rpm")" "$(basename "$deb")" "$(basename "$pkg")" "$(basename "$suse")" << 'PY'
           import pathlib, sys
           version, rpm, deb, pkg, suse = sys.argv[1:]
-          pathlib.Path("notes.md").write_text(f"""Pacote {version} do Spotlight para Fedora, Debian, Arch Linux e openSUSE. O código-fonte é a tag `v{version}`.
+          has_sig = pathlib.Path("dist/release/SHA256SUMS.asc").exists()
+          sig_line = "\n- `SHA256SUMS.asc` (detached GPG signature for `SHA256SUMS`)" if has_sig else ""
+          pathlib.Path("notes.md").write_text(f"""Spotlight {version} packages for Fedora, Debian, Arch Linux, and openSUSE. Source tag: `v{version}`.
 
-          O GitHub Actions compilou os quatro pacotes neste mesmo release. O build rodou os testes do Cargo. Os pacotes dependem do GTK 3. O RPM do openSUSE foi compilado no Tumbleweed.
+          GitHub Actions built all four packages in this release and ran Cargo's test suite. The packages depend on GTK 3. The openSUSE RPM was built on Tumbleweed.
 
-          Instalação, na distribuição em uso:
+          Install on your distribution:
 
           ```sh
           curl -fsSL https://raw.githubusercontent.com/mmlo/spotlight/main/install.sh | sudo bash
           ```
 
-          Pacotes neste release:
+          Assets in this release:
 
-          - `{rpm}` para o Fedora
-          - `{deb}` para o Debian
-          - `{pkg}` para o Arch Linux
-          - `{suse}` para o openSUSE Tumbleweed
+          - `{rpm}` (Fedora)
+          - `{deb}` (Debian)
+          - `{pkg}` (Arch Linux)
+          - `{suse}` (openSUSE Tumbleweed)
+          - `SHA256SUMS` (SHA-256 checksums for the release artifacts){sig_line}
           """)
           PY
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$rpm" "$suse" "$deb" "$pkg" --clobber
+            gh release upload "$tag" "${assets[@]}" --clobber
             gh release edit "$tag" --title "${VERSION}" --notes-file notes.md --latest
           else
-            gh release create "$tag" "$rpm" "$suse" "$deb" "$pkg" \
+            gh release create "$tag" "${assets[@]}" \
               --target "$SHA" \
               --title "${VERSION}" \
               --notes-file notes.md \

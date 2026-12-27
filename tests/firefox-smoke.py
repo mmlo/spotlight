@@ -71,26 +71,11 @@ user_pref("dom.security.https_first", false);
                     break
                 threading.Event().wait(.25)
             else:
-                if "Err` value: BrowserBusy" not in attempt.stdout:
-                    raise RuntimeError(attempt.stdout + attempt.stderr)
-                import sqlite3
-                places = profile / "places.sqlite"
-                print("Firefox aberto: Spotlight recebeu SQLITE_BUSY com a visita sintética.")
-                with places.open("rb") as file:
-                    print("Cabeçalho SQLite (modos escrita/leitura):", tuple(file.read(20)[18:20]))
-                try:
-                    with sqlite3.connect(places.as_uri() + "?mode=ro", uri=True, timeout=.15) as db:
-                        print("SQLite independente, modo de journal:", db.execute("PRAGMA journal_mode").fetchone()[0])
-                        db.execute("SELECT COUNT(*) FROM moz_places").fetchone()
-                except sqlite3.OperationalError as error:
-                    print("SQLite independente:", error)
-                p.terminate()
-                p.wait(timeout=8)
-                closed = subprocess.run([test, "--ignored", "--exact",
-                    "live_firefox_history_requires_no_extension"],env=env,text=True,capture_output=True,timeout=8)
-                print("Firefox fechado:", closed.stdout.strip())
-                if closed.returncode:
-                    raise RuntimeError(closed.stderr + closed.stdout)
+                raise RuntimeError(
+                    "Live Firefox history query failed while Firefox was running:\n"
+                    + attempt.stdout
+                    + attempt.stderr
+                )
         finally:
             if p.poll() is None:
                 p.terminate()

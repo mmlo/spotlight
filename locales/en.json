@@ -1,0 +1,660 @@
+{
+  "meta": {
+    "code": "en",
+    "name": "English"
+  },
+  "strings": {
+    "search.placeholder": "Search apps, files, b browser, w windows, > actions, : emoji, ? AI",
+    "search.no_results": "No results",
+    "settings.tooltip": "Spotlight settings",
+    "settings.history": "Search browser history and bookmarks",
+    "settings.recents": "Show recent apps and query learning",
+    "settings.persist_clipboard": "Persist Clipboard history to disk (0600)",
+    "settings.lite_mode": "Spotlight Lite (maximum CPU/RAM savings)",
+    "settings.plugins_heading": "Plugins:",
+    "settings.plugin_item": "Plugin: {name}",
+    "settings.save_error": "Could not save preferences.",
+    "portal.shortcut_desc": "Show or hide Spotlight",
+
+    "mode.actions": "Actions",
+    "mode.buffer": "File Buffer",
+    "mode.command": "Commands >",
+    "mode.shell": "Shell !",
+    "mode.files": "Files /",
+    "mode.apps": "Apps @",
+    "mode.calc": "Calc =",
+    "mode.tags": "Tags #",
+    "mode.clipboard": "Clipboard",
+    "mode.emoji": "Emoji :",
+    "mode.snippets": "Snippets ;",
+    "mode.ai": "Quick AI ?",
+    "mode.windows": "Windows w",
+    "mode.browser": "Browser b",
+
+    "kind.application": "Application",
+    "kind.settings": "Settings",
+    "kind.folder": "Folder",
+    "kind.file": "File",
+    "kind.calculator": "Calculator",
+    "kind.converter": "Converter",
+    "kind.web": "Web",
+    "kind.history": "Browser history",
+    "kind.command": "Command",
+    "kind.clipboard": "Clipboard",
+    "kind.plugin": "Plugin",
+    "kind.emoji": "Emoji",
+    "kind.devtool": "DevTool",
+    "kind.window": "Window",
+    "kind.quicklink": "Quicklink",
+    "kind.snippet": "Snippet",
+    "kind.ai": "Quick AI",
+    "kind.script": "Script",
+    "kind.buffer": "File Buffer",
+
+    "footer.count": "Showing {current} of {total} options",
+    "footer.hint": "↓ / PgDn or scroll for more",
+    "row.in_buffer_hint": "📎 In buffer · Tab ▸",
+    "row.file_actions_hint": "Tab ▸ actions",
+    "row.last_visit_tooltip": "Last visit: {time}",
+
+    "time.format": "%Y-%m-%d %H:%M:%S",
+    "time.now": "now",
+    "time.second_singular": "{n} second ago",
+    "time.second_plural": "{n} seconds ago",
+    "time.minute_singular": "{n} minute ago",
+    "time.minute_plural": "{n} minutes ago",
+    "time.hour_singular": "{n} hour ago",
+    "time.hour_plural": "{n} hours ago",
+
+    "recents.spotlight": "Recent in Spotlight",
+    "recents.gnome": "Recent in GNOME",
+    "file.recent_app": "Recent ({app})",
+
+    "calc.assign_detail": "Set {var} = {value} · Enter saves and copies",
+    "calc.empty_hint": "Type an expression, variable (a = 15), or conversion (10 usd to eur)",
+    "calc.var_saved": "Variable {name} = {value} saved · type e.g. {name} * 3.5",
+    "calc.var_saved_generic": "Variable saved",
+
+    "history.open_title": "Open {target}",
+    "history.more_title": "See more",
+    "history.more_detail": "More history pages · Alt+← returns to previous page",
+    "history.launch_error": "Could not open in the originating browser.",
+    "history.searching": "Searching browser history…",
+    "history.busy_close": "history in use; close the browser and press F5",
+    "history.needs_recovery": "reopen and close normally; then press F5",
+    "history.timed_out": "search took too long; press F5 to retry",
+    "history.unavailable": "history unavailable",
+    "history.profile_unavailable": "profile or history not found",
+    "history.result_limit": "visit limit reached",
+    "history.prev_page_hint": "Alt+← returns to previous page",
+    "history.no_visits": "No visits or bookmarks found in detected browsers.",
+    "browser.disabled_hint": "Browser history search is disabled in Spotlight settings.",
+
+    "actions.context_note": "Actions for “{title}” · Alt+← back",
+    "actions.volume_set": "Set volume to {vol}%",
+    "actions.volume_detail": "System audio",
+    "actions.sleep_timer": "Suspend computer in {mins} min",
+    "actions.sleep_timer_detail": "Suspend timer",
+    "actions.add_tag": "Add tag #{tag}",
+    "actions.run_terminal": "Run “{cmd}” in Terminal",
+    "actions.run_terminal_detail": "Opens the default terminal running this command",
+    "actions.run_background": "Run in background: {cmd}",
+    "actions.run_background_detail": "Runs via sh -c without opening a window",
+    "actions.open_with": "Open with {app}",
+    "actions.open_app": "Open {title}",
+    "actions.copy_pid": "Copy PID ({pid})",
+    "actions.remove_snippet": "Remove Snippet ;{key}",
+    "actions.remove_quicklink": "Remove Quicklink “{key}”",
+    "actions.press_enter_close": "Press Enter to close",
+    "actions.copy_suffix": "copy",
+
+    "emoji.detail": "Emoji · {codepoints} · Enter copies · Shift+Enter pastes",
+    "emoji.preview": "{glyph}\n\n{name}\nUnicode: {codepoints}\nKeywords: {keywords}",
+
+    "devtools.color_detail": "{hsl} · Enter copies {copy}",
+    "devtools.jwt_detail": "Decoded JWT · view in side pane · Enter copies JSON",
+    "devtools.uuid4_detail": "UUID v4 (random) · Enter copies",
+    "devtools.uuid7_detail": "UUID v7 (time-ordered) · Enter copies",
+    "devtools.timestamp_now_detail": "Current Unix timestamp · {iso} · Enter copies",
+    "devtools.timestamp_now_preview": "Seconds: {secs}\nMilliseconds: {ms}\nUTC: {iso}",
+    "devtools.timestamp_detail": "Unix ({unit}) · UTC {iso} · Enter copies",
+    "devtools.timestamp_preview": "Timestamp: {raw} ({unit})\nLocal: {local}\nISO-8601 UTC: {iso}",
+    "devtools.b64_encode_detail": "Base64 encode · Enter copies",
+    "devtools.b64_encode_preview": "Input:\n{input}\n\nBase64:\n{output}",
+    "devtools.b64_decode_detail": "Base64 decode · Enter copies",
+    "devtools.url_encode_detail": "URL encode · Enter copies",
+    "devtools.url_decode_detail": "URL decode · Enter copies",
+    "devtools.port_free_title": "No user process listening on port :{port}",
+    "devtools.port_free_detail": "Port is free or owned by another user/root",
+    "devtools.port_single": "Port :{port} · ",
+    "devtools.port_multi": "Ports {ports} · ",
+    "devtools.proc_title": "Kill {name} (PID {pid})",
+    "devtools.proc_detail": "{ports}{rss} MB RAM · Enter sends SIGTERM · Tab for SIGKILL",
+    "devtools.proc_preview": "Process: {name}\nPID: {pid}\nRSS Memory: {rss} MB\nPorts: {ports}\nCommand:\n{cmd}",
+
+    "windows.searching": "Searching open windows…",
+    "windows.empty_hint": "No open windows detected · run > Install GNOME window integration on Wayland",
+    "windows.empty_generic": "No open windows found.",
+    "windows.wayland_install_needed": "GNOME Wayland: run > Install GNOME Window Integration to enable window listing, focus, and tiling",
+    "windows.wayland_reload_notice": "GNOME Wayland: Spotlight window extension installed & enabled — log out and back in once to enable window focus and tiling",
+    "windows.action_unavailable": "Window action unavailable without compositor integration",
+    "windows.workspace": "Workspace {ws}",
+    "windows.detail_hint": "Enter focuses · Tab actions",
+    "windows.preview": "Window: {title}\nApplication: {app}\nBackend: {backend}",
+    "windows.preview_ws": "\nWorkspace: {ws}",
+    "windows.preview_pid": "\nPID: {pid}",
+    "windows.fallback_name": "Window",
+
+    "buffer.empty_hint": "File Buffer is empty · press Alt+↑ on any file to stage it",
+    "buffer.active_note": "File Buffer ({count} items) · drag any row to move all · Alt+← back",
+    "buffer.item_detail": "{path} · Alt+↑ removes from buffer · drag to move all",
+
+    "clipboard.pinned_prefix": "Pinned · ",
+    "clipboard.color_detail": "{pin}Color {hex} · {rgb} · Enter copies · Shift+Enter pastes",
+    "clipboard.text_detail": "{pin}Clipboard · {chars} chars · Enter copies · Shift+Enter pastes",
+    "clipboard.image_title": "Copied image ({w}×{h})",
+    "clipboard.image_detail": "{pin}Clipboard Image · {w}×{h} · Enter copies image",
+
+    "quicklinks.detail": "Quicklink ({key}) · {url}",
+    "quicklinks.wiki_url": "https://en.wikipedia.org/w/index.php?search={query}",
+    "quicklinks.save_title": "Save Quicklink “{key}”",
+    "quicklinks.save_preview": "Shortcut: {key} <query>\nURL: {url}",
+    "snippets.detail": "{preview} · Enter copies · Shift+Enter pastes",
+    "snippets.date_format": "%m/%d/%Y",
+    "snippets.datetime_format": "%m/%d/%Y %H:%M",
+    "snippets.save_title": "Save Snippet “;{key}”",
+    "snippets.save_preview": "Shortcut: ;{key}\nText: {body}",
+    "snippets.default_name": "Snippet ;{key}",
+
+    "ai.unconfigured": "Not configured",
+    "ai.system_prompt": "Reply concisely, directly, and practically (max ~10 lines). Put commands inside a code block.",
+    "ai.setup_help": "Quick AI is ready!\n\nTo enable:\n• Local (private/offline): start Ollama (ollama serve && ollama pull llama3.2)\n• Or set an environment variable (or save in ~/.config/spotlight/ai.env with chmod 600):\n  GEMINI_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY\n\nTip: use {clipboard} in your prompt to include copied text.",
+    "ai.curl_error": "Failed to launch curl for Quick AI.",
+    "ai.no_response": "No response received. Check Ollama or your configured API key.",
+    "ai.connecting": "Connecting…",
+    "ai.querying": "Querying Quick AI…",
+    "ai.streaming_meta": "{label} · generating…",
+    "ai.done_meta": "{label} · Enter copies · Tab code block",
+    "ai.streaming_title": "Generating Quick AI response…",
+    "ai.copy_title": "Copy Quick AI response",
+    "ai.copy_detail": "{label} · Enter copies · Tab copy code block",
+    "ai.ask_title": "Ask Quick AI: {prompt}",
+    "ai.ask_detail": "Enter sends to local Ollama or Gemini/OpenAI/Claude (BYOK) · supports {clipboard}",
+    "ai.empty_hint": "Type your question (? how to extract tar.zst · use {clipboard} for context)",
+
+    "scripts.not_found": "Script not found: {path}",
+    "scripts.spawn_error": "Failed to start script process.",
+    "scripts.timeout": "Script timed out (10s).",
+    "scripts.read_error": "Error reading script output.",
+    "scripts.truncated": "\n… [output truncated]",
+    "scripts.running": "Running script…",
+    "scripts.output_meta": "Script output",
+    "scripts.error_meta": "Script error",
+    "scripts.done_empty": "Script completed with no output.",
+    "scripts.failed_empty": "Script failed with no output.",
+    "scripts.copy_output_title": "Copy output: {summary}",
+    "scripts.copy_output_detail": "Script finished · Enter copies full output",
+    "scripts.preview_default": "Script Command ({mode})\nFile: {path}\n{desc}",
+    "scripts.preview_run_hint": "Press Enter to run this script.",
+    "scripts.shell_empty_hint": "No active shell plugins/scripts (~/.local/share/spotlight/scripts/)",
+    "scripts.shell_type_hint": "Type to search shell commands (!)",
+    "scripts.sample_title": "System Status",
+    "scripts.sample_desc": "Shows kernel, uptime, and free memory",
+
+    "preview.video_loop": "Video · Silent (loop)",
+    "preview.loading_text": "{size} · Loading text…",
+    "preview.loading": "Loading…",
+    "preview.text_unavailable": "(Text preview unavailable for this file)",
+    "preview.document": "Document / Code",
+    "preview.document_sized": "{size} · Document / Code",
+    "preview.folder_loading_meta": "Folder · Reading contents…",
+    "preview.folder_loading": "Loading folder…",
+    "preview.folder_no_perm": "(No permission to list)",
+    "preview.folder_meta_singular": "Folder · {count} item",
+    "preview.folder_meta_plural": "Folder · {count} items",
+    "preview.folder_empty": "(Empty folder)",
+    "preview.folder_more": "… and {count} more items",
+    "preview.pdf_loading": "{size} · Rendering PDF…",
+    "preview.pdf_meta": "PDF · Page 1",
+    "preview.pdf_meta_sized": "{size} · PDF (Page 1)",
+    "preview.pdf_fallback": "PDF File\n{path}\n\n(Install poppler-utils / pdftoppm for page 1 preview)",
+    "preview.image": "Image",
+    "preview.loading_preview": "Loading preview…",
+
+    "shell.default_desc": "Shell command",
+    "shell.action_confirm_run": "Confirm and run",
+    "shell.action_run": "Run command",
+    "shell.action_copy": "Copy command",
+    "shell.confirm_prompt": "Run \"{name}\"? [y/N]",
+    "shell.cancelled": "Cancelled."
+  },
+  "triggers": {
+    "mode_windows": ["w", "win", "windows"],
+    "mode_browser": ["b", "hist", "history", "bookmarks"],
+    "mode_clipboard": ["clip", "clipboard"],
+    "mode_buffer": ["buffer"],
+    "cmd_port": ["port "],
+    "cmd_kill": ["kill ", "ps "],
+    "cmd_sleep": ["sleep in "],
+    "unit_connectors": ["to", "in"],
+    "pct_connectors": ["of"]
+  },
+  "actions": {
+    "windows.list": {
+      "title": "Open Windows (Window Walker)",
+      "detail": "List and focus open windows across workspaces (shortcut: w )",
+      "keywords": "windows switch alt tab focus open"
+    },
+    "browser.list": {
+      "title": "Browser History & Bookmarks (b )",
+      "detail": "Search visited pages and bookmarks across installed browsers without extensions",
+      "keywords": "browser history bookmarks web chrome firefox brave"
+    },
+    "tile.left": {
+      "title": "Tile Left Half",
+      "detail": "Position the active window on the left half of the screen",
+      "keywords": "tile left half split window"
+    },
+    "tile.right": {
+      "title": "Tile Right Half",
+      "detail": "Position the active window on the right half of the screen",
+      "keywords": "tile right half split window"
+    },
+    "tile.maximize": {
+      "title": "Maximize Window",
+      "detail": "Maximize the active window in the work area",
+      "keywords": "maximize window fullscreen"
+    },
+    "tile.center": {
+      "title": "Center Window",
+      "detail": "Center the active window at a comfortable size",
+      "keywords": "center window middle"
+    },
+    "windows.install_gnome_ext": {
+      "title": "Install GNOME Window Integration",
+      "detail": "Installs optional local extension for native focus/tiling on GNOME Wayland",
+      "keywords": "gnome extension windows tiling wayland install"
+    },
+    "emoji.list": {
+      "title": "Emoji Picker (:)",
+      "detail": "Search emojis and Unicode symbols",
+      "keywords": "emoji symbols icons picker"
+    },
+    "snippets.list": {
+      "title": "Dynamic Snippets (;)",
+      "detail": "Expand templates with {date}, {clipboard}, and {uuid}",
+      "keywords": "snippets templates text expansion"
+    },
+    "ai.open": {
+      "title": "Quick AI (?)",
+      "detail": "Ask local Ollama or cloud AI directly in the side pane",
+      "keywords": "ai ollama gemini openai claude ask assistant"
+    },
+    "buffer.open": {
+      "title": "Open File Buffer (Alt+↓)",
+      "detail": "Run batch actions (ZIP, copy, trash, drag together) on staged files",
+      "keywords": "buffer staging files batch zip"
+    },
+    "scripts.create_sample": {
+      "title": "Create Sample Script Command",
+      "detail": "Creates ~/.local/share/spotlight/scripts/system-status.sh ready for !status",
+      "keywords": "script command sample create raycast status"
+    },
+    "terminal.open": {
+      "title": "Open Terminal",
+      "detail": "Opens the default terminal emulator in your home folder",
+      "keywords": "terminal shell console bash zsh ptyxis"
+    },
+    "theme.dark": {
+      "title": "Dark Mode",
+      "detail": "Enables dark desktop appearance",
+      "keywords": "dark mode theme night"
+    },
+    "theme.light": {
+      "title": "Light Mode",
+      "detail": "Enables light desktop appearance",
+      "keywords": "light mode theme day"
+    },
+    "wifi.on": {
+      "title": "Turn Wi-Fi On",
+      "detail": "Enables Wi-Fi radio via NetworkManager",
+      "keywords": "wifi on enable network wireless"
+    },
+    "wifi.off": {
+      "title": "Turn Wi-Fi Off",
+      "detail": "Disables Wi-Fi radio via NetworkManager",
+      "keywords": "wifi off disable network wireless"
+    },
+    "audio.mute": {
+      "title": "Toggle Mute",
+      "detail": "Toggles mute on the default audio output",
+      "keywords": "mute silence audio volume"
+    },
+    "audio.vol30": {
+      "title": "Volume 30%",
+      "detail": "Sets default volume to 30%",
+      "keywords": "volume 30 sound audio"
+    },
+    "system.lock": {
+      "title": "Lock Screen",
+      "detail": "Locks the current user session",
+      "keywords": "lock screen session"
+    },
+    "system.sleep": {
+      "title": "Sleep Now (Suspend)",
+      "detail": "Suspends the computer immediately",
+      "keywords": "sleep suspend standby"
+    },
+    "sleep.cancel": {
+      "title": "Cancel Scheduled Sleep",
+      "detail": "Cancels the pending suspend timer",
+      "keywords": "cancel sleep suspend timer abort"
+    },
+    "clipboard.list": {
+      "title": "Clipboard History",
+      "detail": "Lists recently copied text, colors, and images",
+      "keywords": "clipboard copy paste history"
+    },
+    "clipboard.clear": {
+      "title": "Clear Clipboard History",
+      "detail": "Removes saved items from Clipboard history",
+      "keywords": "clear clipboard erase history"
+    },
+    "index.reindex": {
+      "title": "Reindex Files Now",
+      "detail": "Refreshes the background SQLite incremental file index",
+      "keywords": "reindex files refresh index"
+    },
+    "calc.rates": {
+      "title": "Refresh Currency Rates",
+      "detail": "Downloads fresh exchange rates into local cache",
+      "keywords": "currency rates exchange dollar euro"
+    },
+    "ctx.file.open": {
+      "title": "Open",
+      "detail": "",
+      "keywords": "open launch run"
+    },
+    "ctx.file.terminal": {
+      "title": "Terminal Here",
+      "detail": "",
+      "keywords": "terminal here open folder shell console"
+    },
+    "ctx.file.copy_path": {
+      "title": "Copy Path",
+      "detail": "",
+      "keywords": "copy path"
+    },
+    "ctx.file.buffer": {
+      "title": "Add / Remove from File Buffer (Alt+↑)",
+      "detail": "",
+      "keywords": "buffer stage attach batch add remove"
+    },
+    "ctx.file.reveal": {
+      "title": "Reveal in Folder",
+      "detail": "",
+      "keywords": "reveal show folder finder files nautilus"
+    },
+    "ctx.file.duplicate": {
+      "title": "Duplicate",
+      "detail": "",
+      "keywords": "duplicate copy"
+    },
+    "ctx.file.trash": {
+      "title": "Move to Trash",
+      "detail": "",
+      "keywords": "trash delete remove"
+    },
+    "ctx.web.open": {
+      "title": "Open in Browser",
+      "detail": "",
+      "keywords": "open browser url link"
+    },
+    "ctx.web.copy": {
+      "title": "Copy URL",
+      "detail": "",
+      "keywords": "copy url link"
+    },
+    "ctx.win.focus": {
+      "title": "Focus Window",
+      "detail": "",
+      "keywords": "focus switch open"
+    },
+    "ctx.win.close": {
+      "title": "Close Window",
+      "detail": "",
+      "keywords": "close kill quit"
+    },
+    "ctx.clip.paste": {
+      "title": "Paste Directly into Active Window (Shift+Enter)",
+      "detail": "",
+      "keywords": "paste direct window"
+    },
+    "ctx.clip.pin": {
+      "title": "Pin Item to Top",
+      "detail": "",
+      "keywords": "pin favorite top"
+    },
+    "ctx.clip.unpin": {
+      "title": "Unpin Item",
+      "detail": "",
+      "keywords": "unpin remove favorite"
+    },
+    "ctx.clip.delete": {
+      "title": "Remove from History",
+      "detail": "",
+      "keywords": "remove delete erase"
+    },
+    "ctx.proc.sigkill": {
+      "title": "Force Kill (SIGKILL -9)",
+      "detail": "",
+      "keywords": "sigkill kill -9 force terminate"
+    },
+    "ctx.dev.copy": {
+      "title": "Copy Result",
+      "detail": "",
+      "keywords": "copy result"
+    },
+    "ctx.ai.copy_code": {
+      "title": "Copy First Code Block",
+      "detail": "",
+      "keywords": "code block copy command"
+    },
+    "ctx.ai.copy_all": {
+      "title": "Copy Full Response",
+      "detail": "",
+      "keywords": "copy full response text"
+    },
+    "buf.open_all": {
+      "title": "Open all ({n} items)",
+      "detail": "Opens every file/folder in the buffer with the default app",
+      "keywords": "open all launch"
+    },
+    "buf.zip": {
+      "title": "Compress {n} items to .zip",
+      "detail": "Creates Spotlight-Buffer-<timestamp>.zip in Downloads and reveals it",
+      "keywords": "compress zip archive"
+    },
+    "buf.copy_paths": {
+      "title": "Copy all paths ({n})",
+      "detail": "Copies all full paths separated by newlines",
+      "keywords": "copy paths list"
+    },
+    "buf.copy_downloads": {
+      "title": "Copy {n} items to Downloads",
+      "detail": "Copies buffered files into your Downloads folder",
+      "keywords": "copy downloads folder"
+    },
+    "buf.trash_all": {
+      "title": "Move {n} items to Trash",
+      "detail": "Moves all buffered files/folders to the Trash",
+      "keywords": "trash delete remove all"
+    },
+    "buf.clear": {
+      "title": "Clear File Buffer",
+      "detail": "Removes all items from the staging buffer (Alt+Backspace)",
+      "keywords": "clear empty reset buffer"
+    }
+  },
+  "default_snippets": [
+    { "key": "date", "name": "Current date (MM/DD/YYYY)", "template": "{date}" },
+    { "key": "iso", "name": "ISO-8601 date (YYYY-MM-DD)", "template": "{iso}" },
+    { "key": "time", "name": "Current time (HH:MM)", "template": "{time}" },
+    { "key": "now", "name": "Full date and time", "template": "{datetime}" },
+    { "key": "uuid", "name": "New UUID v4", "template": "{uuid}" },
+    { "key": "clip", "name": "Quote Clipboard content", "template": "> {clipboard}" }
+  ],
+  "emojis": [
+    { "glyph": "😀", "name": "Grinning Face", "keywords": "smile happy grin joy" },
+    { "glyph": "😂", "name": "Face with Tears of Joy", "keywords": "laugh lol funny haha" },
+    { "glyph": "🤣", "name": "Rolling on the Floor Laughing", "keywords": "rofl laugh hilarious" },
+    { "glyph": "😊", "name": "Smiling Face with Smiling Eyes", "keywords": "blush smile cute warm" },
+    { "glyph": "😍", "name": "Heart Eyes", "keywords": "love heart eyes adore" },
+    { "glyph": "🤩", "name": "Star-Struck", "keywords": "star struck wow amazing" },
+    { "glyph": "😎", "name": "Smiling Face with Sunglasses", "keywords": "cool sunglasses awesome" },
+    { "glyph": "🤔", "name": "Thinking Face", "keywords": "thinking hmm doubt idea" },
+    { "glyph": "🫡", "name": "Saluting Face", "keywords": "salute aye sir roger" },
+    { "glyph": "😅", "name": "Grinning Face with Sweat", "keywords": "sweat nervous relief phew" },
+    { "glyph": "😭", "name": "Loudly Crying Face", "keywords": "cry sob sad tears" },
+    { "glyph": "😡", "name": "Enraged Face", "keywords": "angry mad furious rage" },
+    { "glyph": "🤯", "name": "Exploding Head", "keywords": "mind blown shocked wow" },
+    { "glyph": "🥳", "name": "Partying Face", "keywords": "party celebrate birthday congrats" },
+    { "glyph": "😴", "name": "Sleeping Face", "keywords": "sleep zzz tired nap" },
+    { "glyph": "🤓", "name": "Nerd Face", "keywords": "nerd geek glasses dev" },
+    { "glyph": "🧐", "name": "Face with Monocle", "keywords": "monocle inspect analyze investigate" },
+    { "glyph": "😬", "name": "Grimacing Face", "keywords": "grimace awkward yikes tense" },
+    { "glyph": "🙏", "name": "Folded Hands", "keywords": "thanks please pray gratitude" },
+    { "glyph": "👍", "name": "Thumbs Up", "keywords": "thumbs up ok yes like approve" },
+    { "glyph": "👎", "name": "Thumbs Down", "keywords": "thumbs down no dislike reject" },
+    { "glyph": "👏", "name": "Clapping Hands", "keywords": "clap applause bravo congrats" },
+    { "glyph": "🙌", "name": "Raising Hands", "keywords": "yay celebrate hands hooray" },
+    { "glyph": "🤝", "name": "Handshake", "keywords": "handshake deal agreement partner" },
+    { "glyph": "💪", "name": "Flexed Biceps", "keywords": "muscle strong power focus" },
+    { "glyph": "👋", "name": "Waving Hand", "keywords": "wave hello hi bye" },
+    { "glyph": "✌️", "name": "Victory Hand", "keywords": "peace victory v" },
+    { "glyph": "🤞", "name": "Crossed Fingers", "keywords": "luck fingers crossed hope" },
+    { "glyph": "👀", "name": "Eyes", "keywords": "eyes looking watch review" },
+    { "glyph": "🧠", "name": "Brain", "keywords": "brain mind smart intelligence ai" },
+    { "glyph": "❤️", "name": "Red Heart", "keywords": "heart love red" },
+    { "glyph": "🧡", "name": "Orange Heart", "keywords": "heart orange" },
+    { "glyph": "💛", "name": "Yellow Heart", "keywords": "heart yellow" },
+    { "glyph": "💚", "name": "Green Heart", "keywords": "heart green" },
+    { "glyph": "💙", "name": "Blue Heart", "keywords": "heart blue" },
+    { "glyph": "💜", "name": "Purple Heart", "keywords": "heart purple" },
+    { "glyph": "🖤", "name": "Black Heart", "keywords": "heart black" },
+    { "glyph": "🔥", "name": "Fire", "keywords": "fire flame hot lit burn" },
+    { "glyph": "✨", "name": "Sparkles", "keywords": "sparkles magic clean new ai" },
+    { "glyph": "⭐", "name": "Star", "keywords": "star favorite highlight" },
+    { "glyph": "🌟", "name": "Glowing Star", "keywords": "star glow shine" },
+    { "glyph": "⚡", "name": "High Voltage", "keywords": "zap lightning fast power speed" },
+    { "glyph": "💥", "name": "Collision", "keywords": "boom explosion crash impact" },
+    { "glyph": "💯", "name": "Hundred Points", "keywords": "100 hundred perfect score" },
+    { "glyph": "🎉", "name": "Party Popper", "keywords": "tada party confetti launch release" },
+    { "glyph": "🏆", "name": "Trophy", "keywords": "trophy winner award champion" },
+    { "glyph": "🎯", "name": "Bullseye", "keywords": "target goal aim focus" },
+    { "glyph": "🚀", "name": "Rocket", "keywords": "rocket deploy launch ship fast" },
+    { "glyph": "✅", "name": "Check Mark Button", "keywords": "check done ok green approved" },
+    { "glyph": "❌", "name": "Cross Mark", "keywords": "cross error fail no cancel x" },
+    { "glyph": "⚠️", "name": "Warning", "keywords": "warning alert caution" },
+    { "glyph": "🚫", "name": "Prohibited", "keywords": "prohibited blocked no forbidden" },
+    { "glyph": "❓", "name": "Question Mark", "keywords": "question help doubt" },
+    { "glyph": "❗", "name": "Exclamation Mark", "keywords": "exclamation important urgent" },
+    { "glyph": "ℹ️", "name": "Information", "keywords": "info information details" },
+    { "glyph": "🔴", "name": "Red Circle", "keywords": "red circle error live offline" },
+    { "glyph": "🟡", "name": "Yellow Circle", "keywords": "yellow circle pending warning" },
+    { "glyph": "🟢", "name": "Green Circle", "keywords": "green circle online active ok" },
+    { "glyph": "🔵", "name": "Blue Circle", "keywords": "blue circle info" },
+    { "glyph": "🟣", "name": "Purple Circle", "keywords": "purple circle" },
+    { "glyph": "⚫", "name": "Black Circle", "keywords": "black circle" },
+    { "glyph": "⚪", "name": "White Circle", "keywords": "white circle" },
+    { "glyph": "💻", "name": "Laptop", "keywords": "laptop computer pc dev code" },
+    { "glyph": "🖥️", "name": "Desktop Computer", "keywords": "desktop monitor screen" },
+    { "glyph": "⌨️", "name": "Keyboard", "keywords": "keyboard type shortcut" },
+    { "glyph": "🖱️", "name": "Computer Mouse", "keywords": "mouse click" },
+    { "glyph": "📱", "name": "Mobile Phone", "keywords": "phone mobile smartphone app" },
+    { "glyph": "🐛", "name": "Bug", "keywords": "bug insect error debug fix" },
+    { "glyph": "🔧", "name": "Wrench", "keywords": "wrench tool fix config" },
+    { "glyph": "🛠️", "name": "Hammer and Wrench", "keywords": "tools build maintenance dev" },
+    { "glyph": "⚙️", "name": "Gear", "keywords": "gear settings config" },
+    { "glyph": "📦", "name": "Package", "keywords": "package box release build" },
+    { "glyph": "🧪", "name": "Test Tube", "keywords": "test experiment lab ci" },
+    { "glyph": "🔒", "name": "Locked", "keywords": "lock secure private password" },
+    { "glyph": "🔓", "name": "Unlocked", "keywords": "unlock open" },
+    { "glyph": "🔑", "name": "Key", "keywords": "key token api ssh access" },
+    { "glyph": "🛡️", "name": "Shield", "keywords": "shield security protect firewall" },
+    { "glyph": "🔍", "name": "Magnifying Glass", "keywords": "search find lookup zoom" },
+    { "glyph": "📌", "name": "Pushpin", "keywords": "pin tack important" },
+    { "glyph": "📎", "name": "Paperclip", "keywords": "paperclip attach buffer file" },
+    { "glyph": "📁", "name": "File Folder", "keywords": "folder directory files" },
+    { "glyph": "📄", "name": "Page Facing Up", "keywords": "document file page" },
+    { "glyph": "📝", "name": "Memo", "keywords": "memo note edit text markdown" },
+    { "glyph": "📋", "name": "Clipboard", "keywords": "clipboard copy paste list" },
+    { "glyph": "📊", "name": "Bar Chart", "keywords": "chart metrics analytics data" },
+    { "glyph": "📈", "name": "Chart Increasing", "keywords": "chart up growth stonks" },
+    { "glyph": "📉", "name": "Chart Decreasing", "keywords": "chart down drop" },
+    { "glyph": "🔗", "name": "Link", "keywords": "link url chain connect" },
+    { "glyph": "🌐", "name": "Globe with Meridians", "keywords": "web internet globe network" },
+    { "glyph": "☁️", "name": "Cloud", "keywords": "cloud server deploy" },
+    { "glyph": "🤖", "name": "Robot", "keywords": "robot bot ai agent automation" },
+    { "glyph": "💡", "name": "Light Bulb", "keywords": "idea tip bulb insight" },
+    { "glyph": "⏰", "name": "Alarm Clock", "keywords": "alarm clock time timer deadline" },
+    { "glyph": "⏱️", "name": "Stopwatch", "keywords": "stopwatch benchmark speed" },
+    { "glyph": "📅", "name": "Calendar", "keywords": "calendar date schedule event" },
+    { "glyph": "📧", "name": "E-Mail", "keywords": "email mail message" },
+    { "glyph": "💬", "name": "Speech Balloon", "keywords": "chat comment message talk" },
+    { "glyph": "🔔", "name": "Bell", "keywords": "bell notification alert" },
+    { "glyph": "🔕", "name": "Bell with Slash", "keywords": "mute silent bell quiet" },
+    { "glyph": "🔊", "name": "Speaker High Volume", "keywords": "speaker audio sound volume" },
+    { "glyph": "🎵", "name": "Musical Note", "keywords": "music note audio song" },
+    { "glyph": "🎬", "name": "Clapper Board", "keywords": "video movie film cinema" },
+    { "glyph": "🖼️", "name": "Framed Picture", "keywords": "image photo picture art" },
+    { "glyph": "🎨", "name": "Artist Palette", "keywords": "art palette design color ui ux" },
+    { "glyph": "🗑️", "name": "Wastebasket", "keywords": "trash delete remove bin" },
+    { "glyph": "♻️", "name": "Recycling Symbol", "keywords": "recycle refactor refresh clean" },
+    { "glyph": "💰", "name": "Money Bag", "keywords": "money bag price cost cash" },
+    { "glyph": "💸", "name": "Money with Wings", "keywords": "money spend payment pay" },
+    { "glyph": "💳", "name": "Credit Card", "keywords": "credit card payment" },
+    { "glyph": "☕", "name": "Hot Beverage", "keywords": "coffee cafe break morning" },
+    { "glyph": "🍕", "name": "Pizza", "keywords": "pizza food hungry" },
+    { "glyph": "🍺", "name": "Beer Mug", "keywords": "beer drink cheer" },
+    { "glyph": "🇧🇷", "name": "Flag: Brazil", "keywords": "brazil br flag pt" },
+    { "glyph": "🇺🇸", "name": "Flag: United States", "keywords": "usa us flag en" },
+    { "glyph": "🌞", "name": "Sun with Face", "keywords": "sun day light bright" },
+    { "glyph": "🌙", "name": "Crescent Moon", "keywords": "moon night dark" },
+    { "glyph": "🌧️", "name": "Cloud with Rain", "keywords": "rain weather cloud" },
+    { "glyph": "🌈", "name": "Rainbow", "keywords": "rainbow colors" },
+    { "glyph": "🏠", "name": "House", "keywords": "house home" },
+    { "glyph": "🚗", "name": "Automobile", "keywords": "car drive traffic" },
+    { "glyph": "✈️", "name": "Airplane", "keywords": "airplane flight travel" },
+    { "glyph": "→", "name": "Rightwards Arrow", "keywords": "arrow right" },
+    { "glyph": "←", "name": "Leftwards Arrow", "keywords": "arrow left" },
+    { "glyph": "↑", "name": "Upwards Arrow", "keywords": "arrow up" },
+    { "glyph": "↓", "name": "Downwards Arrow", "keywords": "arrow down" },
+    { "glyph": "↔", "name": "Left Right Arrow", "keywords": "arrow bidirectional both" },
+    { "glyph": "⇒", "name": "Rightwards Double Arrow", "keywords": "implies double arrow math" },
+    { "glyph": "•", "name": "Bullet", "keywords": "bullet dot list" },
+    { "glyph": "—", "name": "Em Dash", "keywords": "dash emdash" },
+    { "glyph": "…", "name": "Horizontal Ellipsis", "keywords": "ellipsis dots" },
+    { "glyph": "⌘", "name": "Command Key", "keywords": "command cmd mac super key" },
+    { "glyph": "⌥", "name": "Option Key", "keywords": "option alt key" },
+    { "glyph": "⇧", "name": "Shift Key", "keywords": "shift key" },
+    { "glyph": "⏎", "name": "Return Symbol", "keywords": "enter return key" },
+    { "glyph": "°", "name": "Degree Sign", "keywords": "degree temperature" },
+    { "glyph": "±", "name": "Plus-Minus Sign", "keywords": "plus minus math" },
+    { "glyph": "×", "name": "Multiplication Sign", "keywords": "times multiply math x" },
+    { "glyph": "÷", "name": "Division Sign", "keywords": "divide division math" },
+    { "glyph": "≠", "name": "Not Equal To", "keywords": "not equal neq math" },
+    { "glyph": "≈", "name": "Almost Equal To", "keywords": "approx almost equal" },
+    { "glyph": "≤", "name": "Less-Than or Equal To", "keywords": "less equal leq math" },
+    { "glyph": "≥", "name": "Greater-Than or Equal To", "keywords": "greater equal geq math" },
+    { "glyph": "∞", "name": "Infinity", "keywords": "infinity math" },
+    { "glyph": "π", "name": "Pi", "keywords": "pi math" },
+    { "glyph": "√", "name": "Square Root", "keywords": "sqrt root math" },
+    { "glyph": "©", "name": "Copyright Sign", "keywords": "copyright" },
+    { "glyph": "®", "name": "Registered Sign", "keywords": "registered trademark" },
+    { "glyph": "™", "name": "Trade Mark Sign", "keywords": "trademark tm" },
+    { "glyph": "€", "name": "Euro Sign", "keywords": "euro eur currency" },
+    { "glyph": "£", "name": "Pound Sign", "keywords": "pound gbp currency" },
+    { "glyph": "₿", "name": "Bitcoin Sign", "keywords": "bitcoin btc crypto currency" }
+  ]
+}

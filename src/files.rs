@@ -1,5 +1,6 @@
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -58,7 +59,7 @@ impl IndexedFile {
             classify_path(Path::new(&path))
         };
         Self {
-            title_folded: title.to_lowercase(),
+            title_folded: crate::fold::fold_text(&title),
             title,
             path,
             directory,
@@ -82,9 +83,9 @@ pub fn classify_path(path: &Path) -> MediaKind {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "svg" | "avif" | "tif" | "tiff"
         | "ico" | "jxl" => MediaKind::Image,
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "flv" | "wmv" | "ogv" | "3gp"
-        | "mpg" | "mpeg" | "ts" => MediaKind::Video,
+        | "mpg" | "mpeg" => MediaKind::Video,
         "mp3" | "flac" | "ogg" | "opus" | "wav" | "m4a" | "aac" => MediaKind::Audio,
-        "txt" | "md" | "markdown" | "org" | "rst" | "rs" | "py" | "js" | "jsx" | "ts_src"
+        "txt" | "md" | "markdown" | "org" | "rst" | "rs" | "py" | "js" | "jsx" | "ts"
         | "tsx" | "json" | "toml" | "yaml" | "yml" | "c" | "h" | "cpp" | "hpp" | "go"
         | "java" | "sh" | "bash" | "zsh" | "css" | "html" | "htm" | "sql" | "csv" | "ini"
         | "conf" | "log" | "tex" | "pdf" | "odt" | "docx" => MediaKind::Document,
@@ -135,12 +136,18 @@ pub fn is_text_indexable(path: &Path) -> bool {
 }
 
 /// Read bounded UTF-8 text from small documents/code for FTS indexing.
+/// Uses `O_NOFOLLOW | O_NONBLOCK` and recovers the valid UTF-8 prefix when the byte
+/// cap splits a multi-byte UTF-8 character (e.g. accented Portuguese text at 32 KiB).
 pub fn read_text_snippet(path: &Path, max_bytes: usize) -> Option<String> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || meta.len() == 0 || meta.len() > 512 * 1024 {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.file_type().is_file() || meta.len() == 0 || meta.len() > 512 * 1024 {
         return None;
     }
-    let mut file = File::open(path).ok()?;
     let mut buf = Vec::with_capacity(max_bytes.min(meta.len() as usize));
     (&mut file)
         .take(max_bytes as u64)
@@ -149,7 +156,16 @@ pub fn read_text_snippet(path: &Path, max_bytes: usize) -> Option<String> {
     if buf.contains(&0) {
         return None;
     }
-    let text = String::from_utf8(buf).ok()?;
+    let text = match String::from_utf8(buf) {
+        Ok(s) => s,
+        Err(err) if err.utf8_error().error_len().is_none() => {
+            let valid = err.utf8_error().valid_up_to();
+            let mut bytes = err.into_bytes();
+            bytes.truncate(valid);
+            String::from_utf8(bytes).ok()?
+        }
+        Err(_) => return None,
+    };
     let compact: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if compact.is_empty() {
         None
@@ -158,15 +174,10 @@ pub fn read_text_snippet(path: &Path, max_bytes: usize) -> Option<String> {
     }
 }
 
-/// Lightweight pure-Rust header parser for PNG, GIF, BMP, JPEG, and WebP dimensions.
-pub fn image_dimensions(path: &Path) -> Option<(u32, u32)> {
-    let mut file = File::open(path).ok()?;
-    let mut buf = [0u8; 32 * 1024];
-    let n = file.read(&mut buf).ok()?;
-    let data = &buf[..n];
-
-    // PNG
-    if data.len() >= 24 && &data[..8] == b"\x89PNG\r\n\x1a\n" {
+/// Lightweight pure-Rust header parser for PNG, GIF, BMP, JPEG, and WebP dimensions from bytes.
+pub fn image_dimensions_from_bytes(data: &[u8]) -> Option<(u32, u32)> {
+    // PNG (validate signature + IHDR chunk)
+    if data.len() >= 24 && &data[..8] == b"\x89PNG\r\n\x1a\n" && &data[12..16] == b"IHDR" {
         let w = u32::from_be_bytes([data[16], data[17], data[18], data[19]]);
         let h = u32::from_be_bytes([data[20], data[21], data[22], data[23]]);
         return (w > 0 && h > 0).then_some((w, h));
@@ -228,7 +239,7 @@ pub fn image_dimensions(path: &Path) -> Option<(u32, u32)> {
             if marker == 0xD9 || marker == 0xDA {
                 break;
             }
-            if matches!(marker, 0x01 | 0xD0..=0xD7) {
+            if matches!(marker, 0x00 | 0x01 | 0xD0..=0xD8) {
                 continue;
             }
             if i + 1 >= data.len() {
@@ -252,6 +263,25 @@ pub fn image_dimensions(path: &Path) -> Option<(u32, u32)> {
     }
 
     None
+}
+
+/// Lightweight pure-Rust header parser for PNG, GIF, BMP, JPEG, and WebP dimensions.
+/// Never follows symlinks and never blocks on FIFOs/devices (`O_NOFOLLOW | O_NONBLOCK`).
+pub fn image_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.file_type().is_file() {
+        return None;
+    }
+    let mut buf = Vec::with_capacity(4096);
+    (&mut file)
+        .take(32 * 1024)
+        .read_to_end(&mut buf)
+        .ok()?;
+    image_dimensions_from_bytes(&buf)
 }
 
 pub fn skipped_dir_or_file(name: &str) -> bool {
@@ -300,7 +330,7 @@ fn walk(
             Ok(kind) => kind,
             Err(_) => continue,
         };
-        if kind.is_symlink() {
+        if !kind.is_file() && !kind.is_dir() {
             continue;
         }
         let directory_entry = kind.is_dir();
@@ -315,7 +345,7 @@ fn walk(
             classify_path(&path)
         };
         files.push(IndexedFile {
-            title_folded: name.to_lowercase(),
+            title_folded: crate::fold::fold_text(&name),
             title: name.into_owned(),
             path: path.to_string_lossy().into_owned(),
             directory: directory_entry,
@@ -416,5 +446,24 @@ mod tests {
         fs::write(&png_path, &png).unwrap();
         assert_eq!(image_dimensions(&png_path), Some((1920, 1080)));
         let _ = fs::remove_file(&png_path);
+
+        // UTF-8 multi-byte split at exact max_bytes boundary must recover valid prefix.
+        let utf8_path = std::env::temp_dir().join(format!("spotlight-utf8-{nanos}.txt"));
+        let mut body = "a".repeat(31);
+        body.push('ã'); // 2-byte UTF-8 char straddling byte 32
+        body.push_str(" fim");
+        fs::write(&utf8_path, &body).unwrap();
+        let snip = read_text_snippet(&utf8_path, 32).expect("must recover UTF-8 prefix");
+        assert_eq!(snip, "a".repeat(31));
+        let _ = fs::remove_file(&utf8_path);
+
+        // Named pipe (FIFO) with image extension must return None immediately without blocking.
+        let fifo_path = std::env::temp_dir().join(format!("spotlight-fifo-{nanos}.png"));
+        let c_fifo = std::ffi::CString::new(fifo_path.to_str().unwrap()).unwrap();
+        if unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) } == 0 {
+            assert_eq!(image_dimensions(&fifo_path), None);
+            assert_eq!(read_text_snippet(&fifo_path, 1024), None);
+            let _ = fs::remove_file(&fifo_path);
+        }
     }
 }

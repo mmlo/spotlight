@@ -9,6 +9,7 @@ pub(crate) struct Preferences {
     pub history: bool,
     pub recents: bool,
     pub lite_mode: bool,
+    pub persist_clipboard: bool,
     pub disabled_plugins: BTreeSet<String>,
 }
 
@@ -22,19 +23,43 @@ impl Preferences {
             history: true,
             recents: true,
             lite_mode: false,
+            persist_clipboard: true,
             disabled_plugins: BTreeSet::new(),
         };
-        for line in text.lines() {
-            match line {
-                "browser_history=false" => result.history = false,
-                "browser_history=true" => result.history = true,
-                "recent_apps=false" => result.recents = false,
-                "recent_apps=true" => result.recents = true,
-                "lite_mode=false" => result.lite_mode = false,
-                "lite_mode=true" => result.lite_mode = true,
-                _ if line.starts_with("disabled_plugins=") => {
-                    let raw = line.trim_start_matches("disabled_plugins=");
-                    for id in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
+        let parse_bool_strict = |v: &str| -> Option<bool> {
+            if v.eq_ignore_ascii_case("true") {
+                Some(true)
+            } else if v.eq_ignore_ascii_case("false") {
+                Some(false)
+            } else {
+                None
+            }
+        };
+        for raw_line in text.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim();
+            match key {
+                // Privacy-sensitive flags fail closed (`false`) if hand-edited to an unrecognized value.
+                "browser_history" => result.history = parse_bool_strict(val).unwrap_or(false),
+                "recent_apps" => result.recents = parse_bool_strict(val).unwrap_or(false),
+                "persist_clipboard" => {
+                    result.persist_clipboard = parse_bool_strict(val).unwrap_or(false);
+                }
+                "lite_mode" => {
+                    if let Some(b) = parse_bool_strict(val) {
+                        result.lite_mode = b;
+                    }
+                }
+                "disabled_plugins" => {
+                    for id in val.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                         result.disabled_plugins.insert(id.to_string());
                     }
                 }
@@ -50,7 +75,7 @@ impl Preferences {
 
     pub fn set_plugin_enabled(&mut self, id: &str, enabled: bool) {
         let id = id.trim();
-        if id.is_empty() || id.contains(',') || id.contains('\n') {
+        if id.is_empty() || id.contains(',') || id.chars().any(char::is_control) {
             return;
         }
         if enabled {
@@ -61,14 +86,26 @@ impl Preferences {
     }
 
     pub fn load() -> Self {
-        match std::fs::read_to_string(Self::path()) {
-            Ok(contents) => Self::parse(&contents),
+        const MAX_PREF_BYTES: u64 = 64 * 1024;
+        let path = Self::path();
+        match spotlight::indexer::read_regular_file_bounded(&path, MAX_PREF_BYTES) {
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(contents) => Self::parse(&contents),
+                Err(_) => Self {
+                    history: false,
+                    recents: false,
+                    lite_mode: false,
+                    persist_clipboard: false,
+                    disabled_plugins: BTreeSet::new(),
+                },
+            },
             Err(error) if error.kind() == io::ErrorKind::NotFound => Self::parse(""),
             // Do not resume searching private data if a previous preference can't be read.
             Err(_) => Self {
                 history: false,
                 recents: false,
                 lite_mode: false,
+                persist_clipboard: false,
                 disabled_plugins: BTreeSet::new(),
             },
         }
@@ -82,7 +119,7 @@ impl Preferences {
         use std::io::Write;
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-        std::fs::create_dir_all(parent)?;
+        spotlight::indexer::ensure_private_dir(parent)?;
         let temporary = parent.join(format!(
             ".preferences-{}-{}",
             std::process::id(),
@@ -91,16 +128,18 @@ impl Preferences {
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(&temporary)?;
         let result = (|| {
             let disabled: Vec<&str> = self.disabled_plugins.iter().map(String::as_str).collect();
             writeln!(
                 file,
-                "browser_history={}\nrecent_apps={}\nlite_mode={}\ndisabled_plugins={}",
+                "browser_history={}\nrecent_apps={}\nlite_mode={}\npersist_clipboard={}\ndisabled_plugins={}",
                 self.history,
                 self.recents,
                 self.lite_mode,
+                self.persist_clipboard,
                 disabled.join(",")
             )?;
             file.sync_all()?;
@@ -125,6 +164,10 @@ mod tests {
         assert!(!off.history && off.recents);
         let off = Preferences::parse("recent_apps=false");
         assert!(off.history && !off.recents);
+        // Whitespace, uppercase, BOM, and unrecognized privacy values must fail closed.
+        let spaced = Preferences::parse("\u{FEFF}browser_history = FALSE \npersist_clipboard = bogus\n");
+        assert!(!spaced.history);
+        assert!(!spaced.persist_clipboard);
     }
 
     #[test]
