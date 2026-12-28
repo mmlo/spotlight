@@ -6,7 +6,9 @@ The panel has no dependency on a particular desktop environment. A custom shortc
 
 The panel is a centred card. A dark desktop gets a charcoal card; a light desktop gets an off-white one. Spotlight tracks desktop dark/light theme changes live without restarting.
 
-![Spotlight open](docs/spotlight.png)
+![Spotlight open — dark theme with live code preview](docs/spotlight.png)
+
+![Spotlight light theme with AI web shortcut](docs/screenshots/light-theme.png)
 
 ## Search
 
@@ -75,12 +77,16 @@ Type `>` to browse and filter built-in desktop actions or run shell commands:
 - **Spotlight maintenance**: Clipboard history (`clipboard:list`), Clear clipboard history, Reindex files now, and Refresh currency exchange rates.
 - **Ad-hoc shell execution**: any typed command in `>` offers options to run it in the default terminal or in the background (`sh -c`).
 
+![Quick Actions and System Commands](docs/screenshots/commands.png)
+
 ## Calculator & Unit Converter
 
 - **Math**: `+`, `-`, `*`, `/`, `%`, `^`, parentheses, `×`, `÷`, `,` decimal separator, percentages (`15% de 200` / `15% of 200`), constants (`pi`, `e`), and functions (`sqrt`, `abs`, `sin`, `cos`, `tan`, `ln`, `log`, `round`, `floor`, `ceil`).
 - **Session variables**: assign with `name = expr` (up to 24 alphanumeric/underscore characters) and reuse in later calculations. Copying or assigning a result also updates `ans`.
 - **Units**: temperature (`c`, `f`, `k`), length (`mm`, `cm`, `m`, `km`, `in`, `ft`, `yd`, `mi`), mass (`g`, `kg`, `oz`, `lb`), data (`kb`, `mb`, `gb`, `tb`), time (`ms`, `s`, `min`, `h`, `d`, `sem`/`wk`), speed (`m/s`, `km/h`, `mph`), volume (`ml`, `l`, `gal`), and area (`m2`/`m²`, `km2`/`km²`, `ha`, `ft2`/`ft²`).
 - **Currencies**: built-in offline fallback rates for `usd`, `brl`, `eur`, `gbp`, `jpy`, `cad`, `aud`, `chf`, `ars`, `mxn`, and `btc` (with aliases like `$`, `r$`, `us$`, `€`, `£`, `dolar`, `real`, `euro`). Run `> Refresh Currency Rates` (`> Atualizar cotações de moedas`) to fetch live rates via `curl` and cache them in `$XDG_DATA_HOME/spotlight/rates.json`.
+
+![Calculator and Percentage Evaluation](docs/screenshots/calculator.png)
 
 ## Clipboard History
 
@@ -89,6 +95,8 @@ Spotlight maintains a persistent private SQLite vault (`0700` directory, `0600` 
 - Search copied items with `clipboard <filter>`, `clip <filter>`, or `> Clipboard History`.
 - Press `Enter` to copy the selected item back to the clipboard, or `Shift+Enter` to paste directly into the previous window.
 - Toggle disk persistence anytime in the Settings popover (`Persist Clipboard history to disk (0600)`), or clear all items with `> Clear Clipboard History`.
+
+![Persistent Clipboard History Vault](docs/screenshots/clipboard.png)
 
 ## Window Switcher & Tiling (`w `)
 
@@ -100,6 +108,8 @@ Spotlight lists, focuses, closes, and quick-tiles (left, right, maximize, center
 - **wlroots (Labwc, Wayfire, River)**: via `wlrctl` when installed.
 - **X11 / XWayland**: via `xprop` / `xdotool` (plus `wmctrl` to clear maximized state before tiling), with AT-SPI2 fallback.
 
+![Window Switcher and Quick Tiling](docs/screenshots/windows.png)
+
 ## Quick AI (`?`)
 
 Type `?<prompt>` (supports `{clipboard}`) to stream answers directly in the side preview pane. Configure a backend via environment variables or `~/.config/spotlight/ai.env` (private `0600` file):
@@ -107,6 +117,8 @@ Type `?<prompt>` (supports `{clipboard}`) to stream answers directly in the side
 - **Supported variables**: `GEMINI_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `ANTHROPIC_API_KEY`, `SPOTLIGHT_AI_MODEL`, `OLLAMA_HOST`, and `SPOTLIGHT_OLLAMA_MODEL`.
 - **Priority order & defaults**: `Gemini` (`gemini-2.5-flash`) → `OpenAI` (`gpt-4o-mini`) → `Anthropic` (`claude-3-5-haiku-latest`) → local `Ollama` (auto-probes `127.0.0.1:11434/api/tags` when `OLLAMA_HOST` or default endpoint is reachable).
 - **Security**: credentials and prompts are passed to `curl -K -` over stdin (never in process `argv` / `/proc/<pid>/cmdline`). Custom `OPENAI_BASE_URL` values accept `https://` everywhere and allow cleartext `http://` only on loopback hosts; non-loopback `http://` endpoints fail closed.
+
+![Quick AI Inline Preview](docs/screenshots/quick-ai.png)
 
 ## Inline DevTools
 
@@ -119,11 +131,15 @@ Built-in developer utilities work directly in normal search and `>` command mode
 - **Encoding**: `b64 <text>`, `b64d <base64>`, `urlenc <text>`, and `urldec <text>`.
 - **Ports & processes**: `port <N>`, `> port <N>`, or `> kill <name>` lists matching listeners/processes and lets you terminate them.
 
+![Inline DevTools Color Swatch Preview](docs/screenshots/devtools-color.png)
+
 ## Quicklinks & Dynamic Snippets (`;`)
 
 - **Quicklinks**: type `<key> <query>` (or `<key>: <query>`) to expand parameterized `http://`/`https://` URL templates. Built-in keys: `gh`, `yt`, `crates`, `npm`, `wiki`, `maps`, and `trad`. Manage custom entries in `~/.config/spotlight/quicklinks.json` or via `> quicklink add <key> <url>`.
 - **Dynamic Snippets**: type `;` to search and expand templates stored in `~/.config/spotlight/snippets.json` (plus locale defaults) or created via `> snippet add <key> <template>`.
 - **Template tokens**: Quicklinks expand `{query}`, `{raw}`, `{1}`, `{2}`, and `{clipboard}` (URL-encoded); Snippets expand `{date}`, `{time}`, `{iso}`, `{datetime}`, `{uuid}`, and `{clipboard}` in a single pass so literal tokens inside clipboard data are never re-expanded.
+
+![Emoji Picker](docs/screenshots/emoji.png)
 
 ## Drop-in Script Commands
 
@@ -161,6 +177,8 @@ Spotlight reads browsing history and bookmarks **directly from local browser pro
 - **Dedicated Browser mode (`b <query>`, `hist <query>`, `bookmarks`, `favoritos`)**: filters exclusively to browser page titles, URLs, and bookmarks across all detected browsers (diacritic-insensitive) with pagination. Each hit displays the originating browser's icon and name, relative/exact local visit time, and opens directly in that browser.
 - **Works while browsers are open**: Spotlight first tries a fast zero-copy read-only SQLite open (`PRAGMA query_only = ON`). When a running browser holds an exclusive SQLite lock (`PRAGMA locking_mode = EXCLUSIVE` on Chromium or WAL/journal locks on Firefox), Spotlight transparently copies the database and sidecars into a session-scoped private RAM directory (`$XDG_RUNTIME_DIR/spotlight-browser`, `0700`/`0600`) reused while typing and immediately wiped when the Spotlight panel closes — never modifying or blocking the browser and retaining zero browsing data.
 - **Privacy & profile safety**: reads only one unambiguous normal profile per browser (refusing Guest/System profiles and ambiguous multi-profile directories), never copies history permanently, and can be toggled off anytime in Spotlight Settings. Up to 120 matches per browser per query are returned with pagination (**See more** / `Alt+Left` / `F5` retry).
+
+![Zero-Extension Browser History and Bookmarks](docs/screenshots/browser-history.png)
 
 ## Translations & Languages
 
